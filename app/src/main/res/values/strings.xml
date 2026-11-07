@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">FLIQ</string>
+    <string name="accessibility_description">
+    FLIQ observes supported app interface activity to estimate short-form video consumption.</string>
 </resources>

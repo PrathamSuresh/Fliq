@@ -18,6 +18,22 @@ class OverlayService : Service() {
 
     private var reelCount = 0
 
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+
+        if (intent?.action == "UPDATE_COUNTER") {
+
+            reelCount = intent.getIntExtra("reel_count", 0)
+
+            counterView.text = "FLIQ  |  $reelCount Reels"
+        }
+
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
 
