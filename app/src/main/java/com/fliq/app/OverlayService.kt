@@ -7,7 +7,6 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.TextView
 
@@ -18,20 +17,8 @@ class OverlayService : Service() {
 
     private var reelCount = 0
 
-    override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
-
-        if (intent?.action == "UPDATE_COUNTER") {
-
-            reelCount = intent.getIntExtra("reel_count", 0)
-
-            counterView.text = "FLIQ  |  $reelCount Reels"
-        }
-
-        return START_STICKY
+    companion object {
+        const val ACTION_INCREMENT = "com.fliq.app.INCREMENT_COUNTER"
     }
 
     override fun onCreate() {
@@ -40,6 +27,7 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         counterView = TextView(this).apply {
+
             text = "FLIQ  |  0 Reels"
             textSize = 14f
             setTextColor(Color.WHITE)
@@ -48,11 +36,6 @@ class OverlayService : Service() {
             background = GradientDrawable().apply {
                 setColor(Color.rgb(25, 25, 35))
                 cornerRadius = 40f
-            }
-
-            setOnClickListener {
-                reelCount++
-                text = "FLIQ  |  $reelCount Reels"
             }
         }
 
@@ -63,12 +46,34 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
+
             gravity = Gravity.TOP or Gravity.END
             x = 30
             y = 200
         }
 
         windowManager.addView(counterView, params)
+    }
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+
+        if (intent?.action == ACTION_INCREMENT) {
+
+            reelCount++
+
+            counterView.text = "FLIQ  |  $reelCount Reels"
+
+            android.util.Log.d(
+                "FLIQ_TRACKER",
+                "Counter incremented: $reelCount"
+            )
+        }
+
+        return START_STICKY
     }
 
     override fun onDestroy() {
