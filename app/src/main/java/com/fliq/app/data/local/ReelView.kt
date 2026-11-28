@@ -4,6 +4,10 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import java.security.MessageDigest
 import java.time.LocalDate
 
@@ -29,6 +33,14 @@ data class ReelView(
 
 /** Today's date in the phone's time zone, used as the "day" key. */
 fun todayKey(): String = LocalDate.now().toString()
+
+/** Emits today's date now, and again whenever the date changes (checked every 30 s). */
+fun currentDate(): Flow<LocalDate> = flow {
+    while (true) {
+        emit(LocalDate.now())
+        delay(30_000)
+    }
+}.distinctUntilChanged()
 
 /** SHA-256 of the fingerprint, so usernames and captions are never stored as plain text. */
 fun hashFingerprint(fingerprint: String): String =
