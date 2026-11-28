@@ -9,17 +9,25 @@ import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
+import com.fliq.app.data.local.FliqDatabase
+import com.fliq.app.data.local.todayKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 
 class OverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var counterView: TextView
 
-    private var reelCount = 0
-
-    companion object {
-        const val ACTION_INCREMENT = "com.fliq.app.INCREMENT_COUNTER"
-    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +61,34 @@ class OverlayService : Service() {
         }
 
         windowManager.addView(counterView, params)
+
+        showTodaysCount()
+    }
+
+    /**
+     * Shows today's count from the database and keeps it updated.
+     * The date is re-checked every 30 seconds, so at midnight the counter
+     * switches to the new day and starts again from 0 on its own.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun showTodaysCount() {
+        val dao = FliqDatabase.get(this).reelDao()
+
+        val currentDay = flow {
+            while (true) {
+                emit(todayKey())
+                delay(30_000)
+            }
+        }.distinctUntilChanged()
+
+        scope.launch {
+            currentDay
+                .flatMapLatest { day -> dao.countForDay(day) }
+                .collect { count ->
+                    counterView.text = "FLIQ  |  $count ${if (count == 1) "Reel" else "Reels"}"
+                    android.util.Log.d("FLIQ_TRACKER", "Overlay shows today's count: $count")
+                }
+        }
     }
 
     override fun onStartCommand(
@@ -61,23 +97,13 @@ class OverlayService : Service() {
         startId: Int
     ): Int {
 
-        if (intent?.action == ACTION_INCREMENT) {
-
-            reelCount++
-
-            counterView.text = "FLIQ  |  $reelCount Reels"
-
-            android.util.Log.d(
-                "FLIQ_TRACKER",
-                "Counter incremented: $reelCount"
-            )
-        }
-
+        // Nothing to do here: the count comes from the database (see showTodaysCount)
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        scope.cancel()
 
         if (::counterView.isInitialized) {
             windowManager.removeView(counterView)

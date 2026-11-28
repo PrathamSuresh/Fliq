@@ -2,12 +2,21 @@ package com.fliq.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.fliq.app.data.local.FliqDatabase
+import com.fliq.app.data.local.ReelView
+import com.fliq.app.data.local.hashFingerprint
+import com.fliq.app.data.local.todayKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 class ScrollDetectionService : AccessibilityService() {
 
@@ -25,11 +34,16 @@ class ScrollDetectionService : AccessibilityService() {
         val isAd: Boolean
     )
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val dao by lazy { FliqDatabase.get(this).reelDao() }
 
-    // Fingerprints of Reels already counted today
-    private val seenToday = mutableSetOf<String>()
-    private var today = ""
+    // Database writes run one at a time, in the order Reels were seen
+    private val dbExecutor = Executors.newSingleThreadExecutor()
+    private val dbScope = CoroutineScope(SupervisorJob() + dbExecutor.asCoroutineDispatcher())
+
+    // Re-reads the screen shortly after a swipe, once the new Reel has fully landed
+    private val handler = Handler(Looper.getMainLooper())
+    private val settleCheck = Runnable { countVisibleReel("settled") }
+    private var lastLandingCheck = 0L
 
     // Index tracking: trigger + backup when the fingerprint isn't usable
     private var lastIndex = -1
@@ -43,7 +57,17 @@ class ScrollDetectionService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.packageName?.toString() != INSTAGRAM) return
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> handleScroll(event)
+
+            // Screen changed without a swipe (e.g. tapping a Reel to open it)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> checkLanding()
+        }
+    }
+
+    private fun handleScroll(event: AccessibilityEvent) {
         if (event.className?.toString() != REELS_PAGER) return
 
         val index = event.toIndex
@@ -60,46 +84,71 @@ class ScrollDetectionService : AccessibilityService() {
 
         // Read the Reel right away, so even fast swipes are counted
         checkReel(index, indexSaysNew)
+
+        // The screen can still show the previous Reel at this instant,
+        // so look again once the swipe has settled
+        handler.removeCallbacks(settleCheck)
+        handler.postDelayed(settleCheck, 400)
+    }
+
+    /** Throttled check for content changes: these events fire many times a second. */
+    private fun checkLanding() {
+        val now = System.currentTimeMillis()
+        if (now - lastLandingCheck < 700) return
+        lastLandingCheck = now
+        countVisibleReel("landed")
+    }
+
+    /**
+     * Counts whatever Reel is on screen right now, if it's new today.
+     * Only used when the Reel has a caption, because then the fingerprint is
+     * reliable and the database can safely ignore repeats.
+     */
+    private fun countVisibleReel(reason: String) {
+        val info = readCurrentReel(rootInActiveWindow, requirePager = true) ?: return
+        if (info.caption.isEmpty()) return
+
+        val fingerprint = "${info.username}|${info.caption}"
+        countReel("$fingerprint ($reason)", fingerprint, info.isAd, quiet = true)
     }
 
     private fun checkReel(index: Int, indexSaysNew: Boolean) {
-        resetIfNewDay()
-
         val info = readCurrentReel(rootInActiveWindow)
 
         // Couldn't read the screen: trust the swipe direction
         if (info == null) {
             Log.d(TAG, "Index $index: couldn't read Reel details, using index backup")
-            if (indexSaysNew) countReel("index $index (backup)", false)
+            if (indexSaysNew) countReel("index $index (backup)", null, false)
             return
         }
 
         // No caption: fingerprint isn't unique enough, so trust the swipe direction
         if (info.caption.isEmpty()) {
             if (indexSaysNew) {
-                countReel("${info.username}|(no caption) index $index", info.isAd)
+                countReel("${info.username}|(no caption) index $index", null, info.isAd)
             } else {
                 Log.d(TAG, "No-caption Reel, went back - not counted: ${info.username}")
             }
             return
         }
 
-        // Normal case: count only if this exact Reel wasn't seen today
+        // Normal case: the database counts it only if this exact Reel wasn't seen today
         val fingerprint = "${info.username}|${info.caption}"
-
-        if (seenToday.add(fingerprint)) {
-            countReel(fingerprint, info.isAd)
-        } else {
-            Log.d(TAG, "Already counted today: $fingerprint")
-        }
+        countReel(fingerprint, fingerprint, info.isAd)
     }
 
     // Finds the visible Reel's username, caption and ad status
-    private fun readCurrentReel(root: AccessibilityNodeInfo?): ReelInfo? {
+    // requirePager = only accept it if the full-screen Reels viewer is open
+    private fun readCurrentReel(
+        root: AccessibilityNodeInfo?,
+        requirePager: Boolean = false
+    ): ReelInfo? {
         if (root == null) return null
 
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes, 0)
+
+        if (requirePager && nodes.none { it.className?.toString() == REELS_PAGER }) return null
 
         val userPos = nodes.indexOfFirst {
             it.viewIdResourceName == ID_USERNAME && it.isVisibleToUser
@@ -150,25 +199,50 @@ class ScrollDetectionService : AccessibilityService() {
         }
     }
 
-    private fun resetIfNewDay() {
-        val now = dateFormat.format(Date())
-        if (now != today) {
-            today = now
-            seenToday.clear()
-            Log.d(TAG, "New day ($now) - fingerprints cleared")
-        }
-    }
+    /**
+     * Saves the Reel to the database.
+     * fingerprint = null means "always count" (backup / no-caption cases).
+     * Otherwise the database rejects it if the same Reel was already counted today,
+     * which also works after the app or phone restarts.
+     */
+    private fun countReel(
+        label: String,
+        fingerprint: String?,
+        isAd: Boolean,
+        quiet: Boolean = false      // true = don't log "already counted" (background checks run often)
+    ) {
+        val reel = ReelView(
+            day = todayKey(),
+            fingerprintHash = fingerprint?.let { hashFingerprint(it) },
+            isAd = isAd,
+            app = "instagram",
+            viewedAt = System.currentTimeMillis()
+        )
 
-    private fun countReel(label: String, isAd: Boolean) {
-        Log.d(TAG, "New Reel counted! $label ${if (isAd) "[AD]" else ""}")
-
-        val intent = Intent(this, OverlayService::class.java).apply {
-            action = OverlayService.ACTION_INCREMENT
+        dbScope.launch {
+            try {
+                val id = dao.insert(reel)
+                if (id == -1L) {
+                    if (!quiet) Log.d(TAG, "Already counted today: $label")
+                } else {
+                    Log.d(TAG, "New Reel counted! $label ${if (isAd) "[AD]" else ""}")
+                    // Make sure the overlay is showing; it reads the count from the database itself
+                    startService(Intent(this@ScrollDetectionService, OverlayService::class.java))
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not save Reel: $label", e)
+            }
         }
-        startService(intent)
     }
 
     override fun onInterrupt() {
         Log.d(TAG, "Accessibility Service Interrupted")
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        dbScope.cancel()
+        dbExecutor.shutdown()
+        super.onDestroy()
     }
 }
