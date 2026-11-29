@@ -2,52 +2,71 @@ package com.fliq.app.ui.theme
 
 import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+private val FallbackDarkColorScheme = darkColorScheme(
+    primary = DarkBlue,
+    primaryContainer = DarkBlueContainer,
+    onPrimaryContainer = DarkOnBlueContainer,
+    background = Color.Black,
+    surface = Color.Black
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+private val GreenLightColorScheme = lightColorScheme(
+    primary = LightGreen,
+    onPrimary = LightOnGreen,
+    primaryContainer = LightGreenSoft,
+    onPrimaryContainer = LightOnGreen,
+    secondary = LightGreen,
+    onSecondary = LightOnGreen,
+    background = LightBackground,
+    onBackground = LightText,
+    surface = LightBackground,
+    onSurface = LightText,
+    onSurfaceVariant = LightTextMuted,
+    surfaceContainerLowest = LightCard,
+    surfaceContainerLow = LightBackground,  // settings panel: grey, so white cards stand out
+    surfaceContainer = LightCard,
+    surfaceContainerHigh = LightCard,
+    surfaceContainerHighest = LightCard,   // cards and switch tracks are white
+    outline = LightText,                   // dark switch border and thumb when off
+    outlineVariant = LightDivider
 )
 
+/**
+ * darkTheme = true: the current look (phone's dark colours on Android 12+).
+ * darkTheme = false: green and white.
+ */
 @Composable
 fun FLIQTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    darkTheme: Boolean,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
+        !darkTheme -> GreenLightColorScheme
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicDarkColorScheme(LocalContext.current)
+        else -> FallbackDarkColorScheme
+    }
 
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    // Dark status bar icons on the light theme, light icons on the dark theme
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as Activity).window
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
     }
 
     MaterialTheme(

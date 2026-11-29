@@ -12,13 +12,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.fliq.app.ui.dashboard.DashboardScreen
+import com.fliq.app.data.settings.AppSettings
+import com.fliq.app.ui.MainScreen
 import com.fliq.app.ui.dashboard.DashboardViewModel
 import com.fliq.app.ui.theme.FLIQTheme
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: DashboardViewModel by viewModels()
+    private val settings by lazy { AppSettings(this) }
 
     // Permission status, re-checked every time the user comes back to the app
     private var overlayAllowed by mutableStateOf(false)
@@ -28,11 +30,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            FLIQTheme {
+            FLIQTheme(darkTheme = settings.darkMode) {
                 val state by viewModel.state.collectAsState()
 
-                DashboardScreen(
+                MainScreen(
                     state = state,
+                    settings = settings,
                     overlayAllowed = overlayAllowed,
                     accessibilityOn = accessibilityOn,
                     onAllowOverlay = {
