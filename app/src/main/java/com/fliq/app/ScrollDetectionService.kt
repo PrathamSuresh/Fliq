@@ -2,6 +2,7 @@ package com.fliq.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -12,6 +13,7 @@ import com.fliq.app.data.local.FliqDatabase
 import com.fliq.app.data.local.ReelView
 import com.fliq.app.data.local.hashFingerprint
 import com.fliq.app.data.local.todayKey
+import com.fliq.app.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -70,9 +72,26 @@ class ScrollDetectionService : AccessibilityService() {
     private var lastIndex = -1
     private var maxIndex = -1
 
+    // FLIQ's "Reel detection" switch. Cached here because events arrive many times a second.
+    @Volatile private var detectionEnabled = true
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        if (key == AppSettings.KEY_DETECTION) {
+            detectionEnabled = prefs.getBoolean(key, true)
+            handler.removeCallbacks(settleCheck)
+            // Start fresh when resumed, so old positions don't affect the next Reel
+            lastIndex = -1
+            maxIndex = -1
+            Log.d(TAG, "Reel detection ${if (detectionEnabled) "resumed" else "paused"}")
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.d(TAG, "Accessibility Service Connected!")
+
+        val prefs = AppSettings.prefs(this)
+        detectionEnabled = prefs.getBoolean(AppSettings.KEY_DETECTION, true)
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         // Instagram may already be open when the service turns on
         val current = rootInActiveWindow?.packageName?.toString()
@@ -88,6 +107,9 @@ class ScrollDetectionService : AccessibilityService() {
         }
 
         if (event.packageName?.toString() != INSTAGRAM) return
+
+        // Paused from the dashboard: don't count anything
+        if (!detectionEnabled) return
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> handleScroll(event)
@@ -125,7 +147,7 @@ class ScrollDetectionService : AccessibilityService() {
         Log.d(TAG, "Instagram ${if (open) "opened" else "closed"}")
 
         // Start the counter the first time Instagram opens (it then shows/hides itself)
-        if (open && Settings.canDrawOverlays(this)) {
+        if (open && Settings.canDrawOverlays(this) && detectionEnabled && AppSettings.isCounterEnabled(this)) {
             startService(Intent(this, OverlayService::class.java))
         }
     }
@@ -399,6 +421,7 @@ class ScrollDetectionService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        AppSettings.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         InstagramState.set(false)
         handler.removeCallbacksAndMessages(null)
         dbScope.cancel()

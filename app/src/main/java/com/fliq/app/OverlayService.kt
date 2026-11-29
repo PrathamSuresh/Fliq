@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import com.fliq.app.data.local.FliqDatabase
 import com.fliq.app.data.local.todayKey
+import com.fliq.app.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,10 +71,15 @@ class OverlayService : Service() {
     private fun showOnlyInInstagram() {
         scope.launch {
             InstagramState.isOpen.collect { open ->
-                if (open && !isShowing) {
+                // Respect the dashboard switches: counter off, or detection paused
+                val show = open &&
+                    AppSettings.isCounterEnabled(this@OverlayService) &&
+                    AppSettings.isDetectionEnabled(this@OverlayService)
+
+                if (show && !isShowing) {
                     windowManager.addView(counterView, params)
                     isShowing = true
-                } else if (!open && isShowing) {
+                } else if (!show && isShowing) {
                     windowManager.removeView(counterView)
                     isShowing = false
                 }

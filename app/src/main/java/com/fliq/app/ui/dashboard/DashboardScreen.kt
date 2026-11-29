@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +45,10 @@ fun DashboardScreen(
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    detectionEnabled: Boolean,
+    counterEnabled: Boolean,
+    onDetectionChange: (Boolean) -> Unit,
+    onCounterChange: (Boolean) -> Unit,
     onOpenMenu: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -62,7 +67,11 @@ fun DashboardScreen(
                 overlayAllowed = overlayAllowed,
                 accessibilityOn = accessibilityOn,
                 onAllowOverlay = onAllowOverlay,
-                onOpenAccessibility = onOpenAccessibility
+                onOpenAccessibility = onOpenAccessibility,
+                detectionEnabled = detectionEnabled,
+                counterEnabled = counterEnabled,
+                onDetectionChange = onDetectionChange,
+                onCounterChange = onCounterChange
             )
         }
     }
@@ -232,7 +241,11 @@ private fun SetupCard(
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
-    onOpenAccessibility: () -> Unit
+    onOpenAccessibility: () -> Unit,
+    detectionEnabled: Boolean,
+    counterEnabled: Boolean,
+    onDetectionChange: (Boolean) -> Unit,
+    onCounterChange: (Boolean) -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -243,31 +256,56 @@ private fun SetupCard(
 
             SetupRow(
                 title = "Reel detection",
-                description = "Accessibility permission so FLIQ can see when you watch Reels.",
-                isOn = accessibilityOn,
+                description = when {
+                    !accessibilityOn -> "Accessibility permission so FLIQ can see when you watch Reels."
+                    detectionEnabled -> "Counting the Reels you watch on Instagram."
+                    else -> "Paused. Reels are not being counted."
+                },
+                permissionGiven = accessibilityOn,
+                isOn = detectionEnabled,
                 buttonLabel = "Turn on",
-                onClick = onOpenAccessibility
+                onGrantPermission = onOpenAccessibility,
+                onToggle = onDetectionChange
             )
 
             SetupRow(
                 title = "Floating counter",
-                description = "Shows your Reel count on top of Instagram while it is open.",
-                isOn = overlayAllowed,
+                description = when {
+                    !overlayAllowed -> "Shows your Reel count on top of Instagram while it is open."
+                    !counterEnabled -> "Hidden. Reels are still counted and shown here."
+                    !detectionEnabled -> "Hidden while Reel detection is paused."
+                    else -> "Shows your Reel count on top of Instagram while it is open."
+                },
+                permissionGiven = overlayAllowed,
+                isOn = counterEnabled,
                 buttonLabel = "Allow",
-                onClick = onAllowOverlay
+                onGrantPermission = onAllowOverlay,
+                onToggle = onCounterChange
             )
         }
     }
 }
 
+/**
+ * One setup item. Before the phone permission is given it shows a button that opens
+ * Settings; after that it shows a switch to turn the feature on and off inside FLIQ.
+ */
 @Composable
 private fun SetupRow(
     title: String,
     description: String,
+    permissionGiven: Boolean,
     isOn: Boolean,
     buttonLabel: String,
-    onClick: () -> Unit
+    onGrantPermission: () -> Unit,
+    onToggle: (Boolean) -> Unit
 ) {
+    val dotColor = when {
+        !permissionGiven -> MaterialTheme.colorScheme.error
+        isOn -> Color(0xFF2E7D32)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -276,7 +314,7 @@ private fun SetupRow(
             modifier = Modifier
                 .size(10.dp)
                 .clip(CircleShape)
-                .background(if (isOn) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error)
+                .background(dotColor)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -288,15 +326,10 @@ private fun SetupRow(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        if (isOn) {
-            Text(
-                text = "On",
-                style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFF2E7D32),
-                fontWeight = FontWeight.Bold
-            )
+        if (permissionGiven) {
+            Switch(checked = isOn, onCheckedChange = onToggle)
         } else {
-            Button(onClick = onClick) { Text(buttonLabel) }
+            Button(onClick = onGrantPermission) { Text(buttonLabel) }
         }
     }
 }

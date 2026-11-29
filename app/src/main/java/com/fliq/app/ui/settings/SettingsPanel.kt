@@ -31,7 +31,7 @@ import com.fliq.app.data.settings.AppSettings
 
 /** Contents of the panel that slides in from the right. */
 @Composable
-fun SettingsPanel(settings: AppSettings) {
+fun SettingsPanel(settings: AppSettings, onOpenPage: (InfoPage) -> Unit) {
     val context = LocalContext.current
     val version = remember {
         runCatching {
@@ -94,6 +94,17 @@ fun SettingsPanel(settings: AppSettings) {
                     checked = settings.limitAlerts,
                     onCheckedChange = settings::updateLimitAlerts
                 )
+            }
+        }
+
+        // About
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                SectionLabel("About")
+                InfoPage.entries.forEachIndexed { i, page ->
+                    if (i > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+                    LinkRow(title = page.title, onClick = { onOpenPage(page) })
+                }
             }
         }
 
@@ -164,5 +175,24 @@ private fun SwitchRow(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        Chevron(pointsRight = true, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
