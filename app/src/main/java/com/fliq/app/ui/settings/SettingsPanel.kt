@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +32,18 @@ import com.fliq.app.data.settings.AppSettings
 
 /** Contents of the panel that slides in from the right. */
 @Composable
-fun SettingsPanel(settings: AppSettings, onOpenPage: (InfoPage) -> Unit) {
+fun SettingsPanel(
+    settings: AppSettings,
+    notificationsAllowed: Boolean,
+    onAllowNotifications: () -> Unit,
+    onOpenPage: (InfoPage) -> Unit
+) {
+    // Turning a notification on also asks Android for permission if needed
+    fun withPermission(update: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
+        update(on)
+        if (on && !notificationsAllowed) onAllowNotifications()
+    }
+
     val context = LocalContext.current
     val version = remember {
         runCatching {
@@ -74,25 +86,29 @@ fun SettingsPanel(settings: AppSettings, onOpenPage: (InfoPage) -> Unit) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 SectionLabel("In app notifications")
+                if (!notificationsAllowed && (settings.dailySummary || settings.limitAlerts)) {
+                    BlockedRow(onAllow = onAllowNotifications)
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+                }
                 SwitchRow(
                     title = "All notifications",
                     description = "Never miss anything important",
                     checked = settings.allNotifications,
-                    onCheckedChange = settings::updateAllNotifications
+                    onCheckedChange = withPermission(settings::updateAllNotifications)
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 SwitchRow(
                     title = "Daily summary",
-                    description = "Your Reel count at the end of the day",
+                    description = "Your Reel count at 10 PM every day",
                     checked = settings.dailySummary,
-                    onCheckedChange = settings::updateDailySummary
+                    onCheckedChange = withPermission(settings::updateDailySummary)
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 SwitchRow(
                     title = "Limit alerts",
-                    description = "When you go over your daily Reel limit",
+                    description = "Each time you open Instagram over your daily limit",
                     checked = settings.limitAlerts,
-                    onCheckedChange = settings::updateLimitAlerts
+                    onCheckedChange = withPermission(settings::updateLimitAlerts)
                 )
             }
         }
@@ -194,5 +210,32 @@ private fun LinkRow(title: String, onClick: () -> Unit) {
             modifier = Modifier.weight(1f)
         )
         Chevron(pointsRight = true, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Shown when notifications are switched on in FLIQ but blocked by Android. */
+@Composable
+private fun BlockedRow(onAllow: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Notifications are blocked",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Text(
+                text = "Allow them so FLIQ can send these.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Button(onClick = onAllow) { Text("Allow") }
     }
 }

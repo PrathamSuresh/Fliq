@@ -14,10 +14,13 @@ import com.fliq.app.data.local.ReelView
 import com.fliq.app.data.local.hashFingerprint
 import com.fliq.app.data.local.todayKey
 import com.fliq.app.data.settings.AppSettings
+import com.fliq.app.notifications.DailySummaryScheduler
+import com.fliq.app.notifications.FliqNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -93,6 +96,10 @@ class ScrollDetectionService : AccessibilityService() {
         detectionEnabled = prefs.getBoolean(AppSettings.KEY_DETECTION, true)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
+        // The service restarts after a reboot, so this also re-sets the 10 PM summary alarm
+        FliqNotifications.createChannels(this)
+        DailySummaryScheduler.schedule(this)
+
         // Instagram may already be open when the service turns on
         val current = rootInActiveWindow?.packageName?.toString()
         if (current != null) setInstagramOpen(current == INSTAGRAM)
@@ -149,6 +156,22 @@ class ScrollDetectionService : AccessibilityService() {
         // Start the counter the first time Instagram opens (it then shows/hides itself)
         if (open && Settings.canDrawOverlays(this) && detectionEnabled && AppSettings.isCounterEnabled(this)) {
             startService(Intent(this, OverlayService::class.java))
+        }
+
+        if (open && detectionEnabled) checkLimitOnOpen()
+    }
+
+    /** Every time Instagram opens at or over the daily limit, send a reminder. */
+    private fun checkLimitOnOpen() {
+        val limit = AppSettings.dailyLimit(this)
+        if (limit <= 0 || !AppSettings.isLimitAlertsOn(this)) return
+
+        dbScope.launch {
+            val count = dao.countForDay(todayKey()).first()
+            if (count >= limit) {
+                FliqNotifications.showOverLimit(this@ScrollDetectionService, count, limit)
+                Log.d(TAG, "Limit alert sent: $count of $limit")
+            }
         }
     }
 

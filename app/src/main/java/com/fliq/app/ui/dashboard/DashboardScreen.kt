@@ -26,6 +26,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +59,8 @@ fun DashboardScreen(
     counterEnabled: Boolean,
     onDetectionChange: (Boolean) -> Unit,
     onCounterChange: (Boolean) -> Unit,
+    dailyLimit: Int,
+    onLimitChange: (Int) -> Unit,
     onOpenMenu: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -61,7 +73,7 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Header(onOpenMenu)
-            TodayCard(state)
+            TodayCard(state, dailyLimit)
             WeekCard(state)
             SetupCard(
                 overlayAllowed = overlayAllowed,
@@ -71,7 +83,9 @@ fun DashboardScreen(
                 detectionEnabled = detectionEnabled,
                 counterEnabled = counterEnabled,
                 onDetectionChange = onDetectionChange,
-                onCounterChange = onCounterChange
+                onCounterChange = onCounterChange,
+                dailyLimit = dailyLimit,
+                onLimitChange = onLimitChange
             )
         }
     }
@@ -83,6 +97,8 @@ private fun Header(onOpenMenu: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        MenuButton(onClick = onOpenMenu)
+        Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "FLIQ",
@@ -95,7 +111,6 @@ private fun Header(onOpenMenu: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        MenuButton(onClick = onOpenMenu)
     }
 }
 
@@ -121,7 +136,7 @@ private fun MenuButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun TodayCard(state: DashboardState) {
+private fun TodayCard(state: DashboardState, dailyLimit: Int) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -154,6 +169,20 @@ private fun TodayCard(state: DashboardState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
+            if (dailyLimit > 0) {
+                val left = dailyLimit - state.todayReels
+                Text(
+                    text = when {
+                        left > 0 -> "$left left of your daily limit of $dailyLimit"
+                        left == 0 -> "Daily limit of $dailyLimit reached"
+                        else -> "${-left} over your daily limit of $dailyLimit"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (left > 0) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }
@@ -245,8 +274,19 @@ private fun SetupCard(
     detectionEnabled: Boolean,
     counterEnabled: Boolean,
     onDetectionChange: (Boolean) -> Unit,
-    onCounterChange: (Boolean) -> Unit
+    onCounterChange: (Boolean) -> Unit,
+    dailyLimit: Int,
+    onLimitChange: (Int) -> Unit
 ) {
+    var showLimitDialog by remember { mutableStateOf(false) }
+    if (showLimitDialog) {
+        LimitDialog(
+            current = dailyLimit,
+            onSave = { onLimitChange(it); showLimitDialog = false },
+            onDismiss = { showLimitDialog = false }
+        )
+    }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -282,6 +322,8 @@ private fun SetupCard(
                 onGrantPermission = onAllowOverlay,
                 onToggle = onCounterChange
             )
+
+            LimitRow(limit = dailyLimit, onClick = { showLimitDialog = true })
         }
     }
 }
@@ -332,4 +374,66 @@ private fun SetupRow(
             Button(onClick = onGrantPermission) { Text(buttonLabel) }
         }
     }
+}
+
+/** Daily limit: shows the current limit and opens the dialog to change it. */
+@Composable
+private fun LimitRow(limit: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Lines the text up with the rows above (dot + gap)
+        Spacer(modifier = Modifier.width(22.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "Daily limit", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = if (limit > 0) "$limit Reels a day. The counter turns red when you reach it."
+                       else "No limit set.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        FilledTonalButton(onClick = onClick) { Text(if (limit > 0) "Change" else "Set") }
+    }
+}
+
+@Composable
+private fun LimitDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(if (current > 0) current.toString() else "") }
+    val value = text.toIntOrNull()
+    val valid = value != null && value in 1..9999
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Daily Reel limit") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "When you reach this many Reels in a day, the floating counter turns red " +
+                        "and FLIQ reminds you each time you open Instagram.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
+                    label = { Text("Reels per day") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { value?.let(onSave) }, enabled = valid) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (current > 0) {
+                    TextButton(onClick = { onSave(0) }) { Text("Remove limit") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
 }

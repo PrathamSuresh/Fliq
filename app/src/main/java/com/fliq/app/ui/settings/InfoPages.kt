@@ -61,6 +61,12 @@ enum class InfoPage(val title: String, val sections: List<Pair<String, String>>)
             "Ads" to
                 "Sponsored Reels are counted too and shown separately on the dashboard.",
 
+            "Daily limit" to
+                "If you set a daily limit, the floating counter turns red and grows a " +
+                "little once you reach it. With Limit alerts on, FLIQ also reminds you " +
+                "each time you open Instagram after that. The daily summary arrives at " +
+                "10 PM.",
+
             "Limits" to
                 "FLIQ works by reading Instagram's screen, so an Instagram update can " +
                 "occasionally change what it can see. Counts are a close estimate, not " +

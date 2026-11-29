@@ -1,9 +1,14 @@
 package com.fliq.app.data.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * User settings from the side panel, saved on the phone so they survive restarts.
@@ -21,6 +26,10 @@ class AppSettings(context: Context) {
         private set
     var counterEnabled by mutableStateOf(prefs.getBoolean(KEY_COUNTER, true))
         private set
+    /** Reels per day before the counter turns red. 0 = no limit. */
+    var dailyLimit by mutableStateOf(prefs.getInt(KEY_DAILY_LIMIT, 0))
+        private set
+
     var dailySummary by mutableStateOf(prefs.getBoolean(KEY_DAILY_SUMMARY, true))
         private set
     var limitAlerts by mutableStateOf(prefs.getBoolean(KEY_LIMIT_ALERTS, true))
@@ -43,6 +52,11 @@ class AppSettings(context: Context) {
     fun updateCounterEnabled(on: Boolean) {
         counterEnabled = on
         prefs.edit().putBoolean(KEY_COUNTER, on).apply()
+    }
+
+    fun updateDailyLimit(limit: Int) {
+        dailyLimit = limit.coerceAtLeast(0)
+        prefs.edit().putInt(KEY_DAILY_LIMIT, dailyLimit).apply()
     }
 
     fun updateDailySummary(on: Boolean) {
@@ -70,6 +84,22 @@ class AppSettings(context: Context) {
 
         fun isDetectionEnabled(context: Context) = prefs(context).getBoolean(KEY_DETECTION, true)
         fun isCounterEnabled(context: Context) = prefs(context).getBoolean(KEY_COUNTER, true)
+        fun dailyLimit(context: Context) = prefs(context).getInt(KEY_DAILY_LIMIT, 0)
+        fun isLimitAlertsOn(context: Context) = prefs(context).getBoolean(KEY_LIMIT_ALERTS, true)
+        fun isDailySummaryOn(context: Context) = prefs(context).getBoolean(KEY_DAILY_SUMMARY, true)
+
+        /** The daily limit now, and again whenever it is changed. */
+        fun dailyLimitFlow(context: Context): Flow<Int> = callbackFlow {
+            val prefs = prefs(context)
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                if (key == KEY_DAILY_LIMIT) trySend(sp.getInt(KEY_DAILY_LIMIT, 0))
+            }
+            trySend(prefs.getInt(KEY_DAILY_LIMIT, 0))
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }.distinctUntilChanged()
+
+        private const val KEY_DAILY_LIMIT = "daily_limit"
 
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_DAILY_SUMMARY = "notif_daily_summary"

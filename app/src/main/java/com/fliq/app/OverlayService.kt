@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -29,6 +30,7 @@ class OverlayService : Service() {
     private lateinit var counterView: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var isShowing = false
+    private val counterBackground = GradientDrawable()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -38,17 +40,10 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         counterView = TextView(this).apply {
-
-            text = "FLIQ  |  0 Reels"
-            textSize = 14f
             setTextColor(Color.WHITE)
-            setPadding(24, 16, 24, 16)
-
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(25, 25, 35))
-                cornerRadius = 40f
-            }
+            background = counterBackground
         }
+        render(count = 0, limit = 0)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -104,12 +99,37 @@ class OverlayService : Service() {
         }.distinctUntilChanged()
 
         scope.launch {
-            currentDay
-                .flatMapLatest { day -> dao.countForDay(day) }
-                .collect { count ->
-                    counterView.text = "FLIQ  |  $count ${if (count == 1) "Reel" else "Reels"}"
-                    android.util.Log.d("FLIQ_TRACKER", "Overlay shows today's count: $count")
+            combine(
+                currentDay.flatMapLatest { day -> dao.countForDay(day) },
+                AppSettings.dailyLimitFlow(this@OverlayService)
+            ) { count, limit -> count to limit }
+                .collect { (count, limit) ->
+                    render(count, limit)
+                    android.util.Log.d("FLIQ_TRACKER", "Overlay shows today's count: $count (limit $limit)")
                 }
+        }
+    }
+
+    /**
+     * Normal: small dark pill, "FLIQ | 12 Reels".
+     * At or over the limit: red and a little bigger, so it gets in the way a bit.
+     */
+    private fun render(count: Int, limit: Int) {
+        val overLimit = limit > 0 && count >= limit
+        val reels = if (count == 1) "Reel" else "Reels"
+
+        counterView.text = "FLIQ  |  $count $reels"
+
+        if (overLimit) {
+            counterView.textSize = 17f
+            counterView.setPadding(32, 22, 32, 22)
+            counterBackground.setColor(Color.rgb(211, 47, 47))
+            counterBackground.cornerRadius = 48f
+        } else {
+            counterView.textSize = 14f
+            counterView.setPadding(24, 16, 24, 16)
+            counterBackground.setColor(Color.rgb(25, 25, 35))
+            counterBackground.cornerRadius = 40f
         }
     }
 
