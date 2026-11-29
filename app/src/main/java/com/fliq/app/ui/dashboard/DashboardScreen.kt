@@ -21,7 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +40,6 @@ fun DashboardScreen(
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
-    onShowCounter: () -> Unit,
     onOpenAccessibility: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -60,7 +58,6 @@ fun DashboardScreen(
                 overlayAllowed = overlayAllowed,
                 accessibilityOn = accessibilityOn,
                 onAllowOverlay = onAllowOverlay,
-                onShowCounter = onShowCounter,
                 onOpenAccessibility = onOpenAccessibility
             )
         }
@@ -204,7 +201,6 @@ private fun SetupCard(
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
-    onShowCounter: () -> Unit,
     onOpenAccessibility: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -224,17 +220,11 @@ private fun SetupCard(
 
             SetupRow(
                 title = "Floating counter",
-                description = "Permission to show the counter on top of Instagram.",
+                description = "Shows your Reel count on top of Instagram while it is open.",
                 isOn = overlayAllowed,
                 buttonLabel = "Allow",
                 onClick = onAllowOverlay
             )
-
-            if (overlayAllowed) {
-                OutlinedButton(onClick = onShowCounter, modifier = Modifier.fillMaxWidth()) {
-                    Text("Show floating counter")
-                }
-            }
         }
     }
 }

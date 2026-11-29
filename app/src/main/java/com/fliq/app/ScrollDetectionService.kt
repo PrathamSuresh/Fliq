@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -26,6 +27,10 @@ class ScrollDetectionService : AccessibilityService() {
         private const val REELS_PAGER = "androidx.viewpager.widget.ViewPager"
         private const val ID_USERNAME = "com.instagram.android:id/clips_author_username"
         private const val ID_LIKE = "com.instagram.android:id/like_button"
+
+        // Windows that sit on top of an app without the user leaving it
+        // (notification shade, volume panel, system dialogs)
+        private val PASS_THROUGH = setOf("com.android.systemui", "android")
     }
 
     private data class ReelInfo(
@@ -68,10 +73,20 @@ class ScrollDetectionService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.d(TAG, "Accessibility Service Connected!")
+
+        // Instagram may already be open when the service turns on
+        val current = rootInActiveWindow?.packageName?.toString()
+        if (current != null) setInstagramOpen(current == INSTAGRAM)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+
+        // Any app coming to the front tells us whether Instagram is still open
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            updateForegroundApp(event)
+        }
+
         if (event.packageName?.toString() != INSTAGRAM) return
 
         when (event.eventType) {
@@ -80,6 +95,38 @@ class ScrollDetectionService : AccessibilityService() {
             // Screen changed without a swipe (e.g. tapping a Reel to open it)
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> checkLanding()
+        }
+    }
+
+    /**
+     * Decides whether Instagram is on screen after a window change.
+     * The keyboard, the notification shade and FLIQ's own counter don't count
+     * as leaving Instagram.
+     */
+    private fun updateForegroundApp(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg in PASS_THROUGH || pkg == keyboardPackage()) return
+
+        // FLIQ's own counter appearing also fires this event; only FLIQ's
+        // dashboard screen means the user actually left Instagram
+        if (pkg == packageName && event.className?.toString() != MainActivity::class.java.name) return
+
+        setInstagramOpen(pkg == INSTAGRAM)
+    }
+
+    /** Package of the keyboard the user has selected, e.g. Samsung Keyboard or Gboard. */
+    private fun keyboardPackage(): String? =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+
+    private fun setInstagramOpen(open: Boolean) {
+        if (InstagramState.isOpen.value == open) return
+        InstagramState.set(open)
+        Log.d(TAG, "Instagram ${if (open) "opened" else "closed"}")
+
+        // Start the counter the first time Instagram opens (it then shows/hides itself)
+        if (open && Settings.canDrawOverlays(this)) {
+            startService(Intent(this, OverlayService::class.java))
         }
     }
 
@@ -352,6 +399,7 @@ class ScrollDetectionService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        InstagramState.set(false)
         handler.removeCallbacksAndMessages(null)
         dbScope.cancel()
         dbExecutor.shutdown()

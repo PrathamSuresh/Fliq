@@ -26,6 +26,8 @@ class OverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var counterView: TextView
+    private lateinit var params: WindowManager.LayoutParams
+    private var isShowing = false
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -47,7 +49,7 @@ class OverlayService : Service() {
             }
         }
 
-        val params = WindowManager.LayoutParams(
+        params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -60,9 +62,23 @@ class OverlayService : Service() {
             y = 200
         }
 
-        windowManager.addView(counterView, params)
-
         showTodaysCount()
+        showOnlyInInstagram()
+    }
+
+    /** Adds the counter when Instagram comes to the front, removes it when you leave. */
+    private fun showOnlyInInstagram() {
+        scope.launch {
+            InstagramState.isOpen.collect { open ->
+                if (open && !isShowing) {
+                    windowManager.addView(counterView, params)
+                    isShowing = true
+                } else if (!open && isShowing) {
+                    windowManager.removeView(counterView)
+                    isShowing = false
+                }
+            }
+        }
     }
 
     /**
@@ -105,8 +121,9 @@ class OverlayService : Service() {
         super.onDestroy()
         scope.cancel()
 
-        if (::counterView.isInitialized) {
+        if (isShowing) {
             windowManager.removeView(counterView)
+            isShowing = false
         }
     }
 

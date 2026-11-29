@@ -43,9 +43,6 @@ class MainActivity : ComponentActivity() {
                             )
                         )
                     },
-                    onShowCounter = {
-                        startService(Intent(this, OverlayService::class.java))
-                    },
                     onOpenAccessibility = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
