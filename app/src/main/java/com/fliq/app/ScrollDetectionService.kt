@@ -154,11 +154,20 @@ class ScrollDetectionService : AccessibilityService() {
         Log.d(TAG, "Instagram ${if (open) "opened" else "closed"}")
 
         // Start the counter the first time Instagram opens (it then shows/hides itself)
-        if (open && Settings.canDrawOverlays(this) && detectionEnabled && AppSettings.isCounterEnabled(this)) {
-            startService(Intent(this, OverlayService::class.java))
-        }
+        if (open) ensureCounterRunning()
 
         if (open && detectionEnabled) checkLimitOnOpen()
+    }
+
+    /**
+     * Starts OverlayService if the counter is allowed to show. Safe to call often:
+     * startService on a running service only calls onStartCommand again.
+     * Checks the overlay permission first, because drawing without it would crash.
+     */
+    private fun ensureCounterRunning() {
+        if (Settings.canDrawOverlays(this) && detectionEnabled && AppSettings.isCounterEnabled(this)) {
+            startService(Intent(this, OverlayService::class.java))
+        }
     }
 
     /** Every time Instagram opens at or over the daily limit, send a reminder. */
@@ -375,8 +384,8 @@ class ScrollDetectionService : AccessibilityService() {
                     }
                 } else {
                     Log.d(TAG, "New Reel counted! $label ${if (isAd) "[AD]" else ""}")
-                    // Make sure the overlay is showing; it reads the count from the database itself
-                    startService(Intent(this@ScrollDetectionService, OverlayService::class.java))
+                    // Make sure the overlay is running; it reads the count from the database itself
+                    ensureCounterRunning()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Could not save Reel: $label", e)
@@ -402,7 +411,7 @@ class ScrollDetectionService : AccessibilityService() {
                 pendingBackupIndex = index
                 pendingBackupList = list
                 Log.d(TAG, "New Reel counted! index $index (backup, details pending)")
-                startService(Intent(this@ScrollDetectionService, OverlayService::class.java))
+                ensureCounterRunning()
             } catch (e: Exception) {
                 Log.e(TAG, "Could not save backup Reel at index $index", e)
             }

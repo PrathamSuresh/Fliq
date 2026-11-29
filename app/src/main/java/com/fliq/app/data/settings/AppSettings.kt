@@ -11,8 +11,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * User settings from the side panel, saved on the phone so they survive restarts.
- * Notification switches are only saved for now; notifications come later.
+ * User settings (theme, Setup switches, daily limit, notification switches),
+ * saved in SharedPreferences so they survive restarts.
+ * The services read the same file through the static helpers in the companion object.
  */
 class AppSettings(context: Context) {
 

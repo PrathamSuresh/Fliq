@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
@@ -67,7 +68,9 @@ class OverlayService : Service() {
         scope.launch {
             InstagramState.isOpen.collect { open ->
                 // Respect the dashboard switches: counter off, or detection paused
+                // (and never draw without the overlay permission: addView would crash)
                 val show = open &&
+                    Settings.canDrawOverlays(this@OverlayService) &&
                     AppSettings.isCounterEnabled(this@OverlayService) &&
                     AppSettings.isDetectionEnabled(this@OverlayService)
 
