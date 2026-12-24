@@ -1,129 +1,166 @@
 # FLIQ
 
-**Understand Your Scrolling. Compare Your Habits. Take Control.**
+**Understand your scrolling.**
 
-FLIQ is an Android application designed to help users become more aware of their short-form video consumption on platforms such as Instagram Reels and YouTube Shorts.
-
-The app aims to provide a lightweight floating counter that tracks the number of Reels or Shorts consumed in real time, alongside screen-time analytics and personalised usage insights.
+FLIQ is an Android app that counts the Instagram Reels you watch. It shows a live counter on top of Instagram, a dashboard of your last 7 days, and reminders when you pass a daily limit you set. Everything stays on your phone: the app has no internet permission.
 
 ## Features
 
-### Floating Consumption Counter
-- Displays a small floating counter when a supported Reels or Shorts feed is detected.
-- Updates as the user moves through videos.
-- Maintains the cumulative count when the user scrolls backwards.
-- Automatically appears and disappears based on feed activity.
-- Supports separate Reels and Shorts counts.
-- Designed to be minimal and unobtrusive.
+**Reel counting**
+- Counts each Reel once per day, however fast you swipe past it.
+- Going back to a Reel, or opening it again later that day, does not add to the count.
+- Sponsored Reels are counted and shown separately.
+- Counts survive app and phone restarts, and start again from 0 at midnight.
 
-### Usage Analytics
-- Tracks application screen time.
-- Provides daily and weekly consumption statistics.
-- Displays application-wise usage breakdowns.
-- Helps users understand their scrolling habits.
+**Floating counter**
+- Appears only while Instagram is on screen.
+- Updates live as you scroll.
+- Turns red and grows slightly once you reach your daily limit.
 
-### Personal Dashboard
-- Visualises usage patterns and consumption trends.
-- Displays daily and weekly statistics.
-- Provides insights into peak usage periods.
+**Dashboard**
+- Today's total, split into ads and regular Reels.
+- Bar chart of the last 7 days, with the total and daily average.
+- Switches to pause counting or hide the counter.
+- Optional daily Reel limit.
 
-### Social Features
-- User profiles and authentication.
-- Friend connections and consumption comparisons.
-- Leaderboards and population-level statistics.
+**Notifications**
+- Limit alert each time you open Instagram at or over your limit.
+- Daily summary at about 10 PM.
+- Each can be switched off separately.
 
-### Weekly FLIQ Wrapped
-- Personalised weekly consumption report.
-- Highlights total screen time and estimated video consumption.
-- Shows usage trends and comparisons.
-- Generates shareable weekly summary cards.
+**Settings**
+- Dark and light themes.
+- In-app privacy policy, an explanation of how counting works, and acknowledgements.
 
-## Technology Stack
+## How it works
 
-| Component | Technology |
+1. `ScrollDetectionService`, an accessibility service, receives scroll and window events from Instagram.
+2. When a new Reel appears, it reads the username and caption on screen and joins them into a fingerprint.
+3. The fingerprint is hashed with SHA-256 and saved in a Room database. A unique index on day and hash rejects repeats, so each Reel counts once per day.
+4. If the username or caption cannot be read, FLIQ falls back to the swipe position to decide whether the Reel is new.
+5. The dashboard and floating counter observe the database through Kotlin Flows, so both update as soon as a Reel is saved.
+
+Detailed write-ups:
+- [How reels are counted](docs/How%20reels%20are%20counted.md)
+- [How the daily limit works](docs/How%20the%20daily%20limit%20works.md)
+- [How notifications work](docs/How%20notifications%20work.md)
+
+## Tech stack
+
+| Area | Technology |
 |---|---|
-| IDE | Android Studio |
-| Programming Language | Kotlin |
-| UI Framework | Jetpack Compose |
-| Architecture | MVVM |
-| Local Database | Room |
-| Cloud Database | Firebase Firestore |
-| Authentication | Firebase Authentication |
-| App Usage Tracking | UsageStatsManager |
-| Feed Detection | AccessibilityService |
-| Floating Overlay | Android WindowManager |
-| Background Tasks | WorkManager |
-| Version Control | Git and GitHub |
+| Language | Kotlin |
+| UI | Jetpack Compose, Material 3 |
+| Dashboard architecture | MVVM (ViewModel and StateFlow) |
+| Database | Room (SQLite) |
+| Settings storage | SharedPreferences |
+| Async work | Kotlin Coroutines and Flow |
+| Reel detection | AccessibilityService |
+| Floating counter | WindowManager overlay |
+| Daily summary | AlarmManager and BroadcastReceiver |
+| Build | Gradle (Kotlin DSL), version catalog, KSP |
 
-## How It Works
-
-FLIQ combines Android usage-monitoring capabilities with accessibility-based interface observation to estimate short-form video consumption.
-
-1. The application monitors supported application activity.
-2. When a supported Reels or Shorts feed is detected, FLIQ activates its floating counter.
-3. The counter updates as the user advances through videos.
-4. Consumption records are stored locally.
-5. Usage statistics are processed to generate dashboards and weekly insights.
-6. Firebase supports user accounts and social comparison features.
-
-> **Note:** Short-form video consumption is estimated using observable interface activity. Exact video-view events are not directly exposed through the supported Android APIs, so tracking accuracy will depend on implementation and platform changes.
-
-## Project Structure
-
-The application follows a modular architecture:
+## Project structure
 
 ```
-com.fliq.app/
-│
-├── data/
-│   ├── local/
-│   ├── remote/
-│   └── repository/
-│
-├── tracking/
-│   ├── accessibility/
-│   ├── overlay/
-│   └── usage/
-│
-├── ui/
-│   ├── dashboard/
-│   ├── friends/
-│   ├── leaderboard/
-│   ├── wrapped/
-│   └── components/
-│
-├── navigation/
-│
-└── MainActivity.kt
+Fliq/
+├── app/
+│   ├── build.gradle.kts                    App module: SDK versions, dependencies
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml         Permissions, activity, services, receiver
+│       │   ├── java/com/fliq/app/
+│       │   │   ├── MainActivity.kt             Entry point, permission checks
+│       │   │   ├── ScrollDetectionService.kt   Detects and counts Reels
+│       │   │   ├── OverlayService.kt           Draws the floating counter
+│       │   │   ├── InstagramState.kt           Shared flag: is Instagram on screen
+│       │   │   ├── data/
+│       │   │   │   ├── local/
+│       │   │   │   │   ├── FliqDatabase.kt     Room database
+│       │   │   │   │   ├── ReelDao.kt          Queries
+│       │   │   │   │   └── ReelView.kt         Table, date and hashing helpers
+│       │   │   │   └── settings/
+│       │   │   │       └── AppSettings.kt      Theme, switches, daily limit
+│       │   │   ├── notifications/
+│       │   │   │   ├── DailySummary.kt         10 PM alarm and receiver
+│       │   │   │   └── FliqNotifications.kt    Channels and notifications
+│       │   │   └── ui/
+│       │   │       ├── MainScreen.kt           Dashboard, settings panel, info pages
+│       │   │       ├── dashboard/
+│       │   │       │   ├── DashboardScreen.kt      Cards, weekly chart, limit dialog
+│       │   │       │   └── DashboardViewModel.kt   Database rows to screen state
+│       │   │       ├── settings/
+│       │   │       │   ├── SettingsPanel.kt    Slide-in settings
+│       │   │       │   ├── InfoScreen.kt       Layout for the About pages
+│       │   │       │   └── InfoPages.kt        Text for the About pages
+│       │   │       └── theme/
+│       │   │           ├── Color.kt
+│       │   │           ├── Theme.kt
+│       │   │           └── Type.kt
+│       │   └── res/                        Icons, strings, themes, service config
+│       ├── test/                           Unit tests (template only)
+│       └── androidTest/                    Instrumented tests (template only)
+├── docs/                                   Technical write-ups and session logs
+├── gradle/
+│   ├── libs.versions.toml                  Dependency versions
+│   └── wrapper/                            Gradle wrapper
+├── build.gradle.kts                        Root build file
+├── settings.gradle.kts                     Modules and repositories
+├── Team_log.md                             Early session log
+├── LICENSE
+├── NOTICE
+└── README.md
 ```
 
-## Development Setup
+## Getting started
 
-1. Install Android Studio.
-2. Clone the repository:
+**You need**
+- A recent Android Studio that supports Android Gradle Plugin 9.4
+- An Android 8.0 (API 26) or newer phone with Instagram installed
+
+**Build and run**
+1. Clone the repository:
    ```
    git clone https://github.com/PrathamSuresh/Fliq.git
    ```
-3. Open the project in Android Studio.
-4. Allow Gradle to synchronise.
-5. Connect an Android device or configure an emulator.
-6. Build and run the application.
+2. Open the folder in Android Studio and let Gradle sync.
+3. Connect the phone and press Run.
 
-## Development Status
+**Set up on the phone**
+1. In FLIQ's Setup card, tap **Turn on** beside Reel detection and enable FLIQ in Accessibility settings.
+2. Tap **Allow** beside Floating counter and allow FLIQ to display over other apps.
+3. Allow notifications if you want limit alerts and the daily summary.
+4. Open Instagram and scroll through Reels.
 
-Currently in development.
+**If something does not work**
+- **Accessibility option is greyed out (Android 13 or newer):** open Settings > Apps > FLIQ, tap the menu, and choose Allow restricted settings.
+- **Counting stops after reinstalling from Android Studio:** turn FLIQ off and on again in Accessibility settings.
+- **Counting stops in the background:** set FLIQ's battery usage to unrestricted. Some manufacturers close background services aggressively.
 
-The Android project has been set up using Kotlin and Jetpack Compose. The floating overlay counter and automatic Instagram Reel detection are working and have been tested on a Samsung Galaxy S24. Persistent storage (Room), analytics, YouTube Shorts support and social features are planned for subsequent development stages.
+## Privacy
 
-## Platform
+- No internet permission, accounts, ads or analytics.
+- For each Reel, the database stores the date and time, the app name, whether it was an ad, and a SHA-256 hash if the Reel could be identified. Usernames and captions are not saved in it.
+- Android cloud backup is turned off for the app.
+- The current version still prints usernames and captions to Android's debug log (Logcat). These debug lines will be removed before release.
 
-- Android
-- Kotlin
-- Jetpack Compose
+## Limitations
 
-## Repository
+- Instagram only. YouTube Shorts and Instagram Lite are not supported.
+- Reel counting has been tested only on a Samsung Galaxy S24.
+- FLIQ reads Instagram's screen layout, so an Instagram update can break detection.
+- Counts are a close estimate. A Reel with no readable caption is counted by position, so it can be counted twice in a day.
 
-[GitHub - FLIQ](https://github.com/PrathamSuresh/Fliq)
+## Planned
+
+- YouTube Shorts support
+- Instagram screen time
+- A warning when detection stops working
+- Testing on more phones
+
+## About
+
+Built as a Mobile Application Development lab project at B.M.S. College of Engineering, Bengaluru.
 
 ## License
 
