@@ -124,3 +124,9 @@ The Android project has been set up using Kotlin and Jetpack Compose. The floati
 ## Repository
 
 [GitHub - FLIQ](https://github.com/PrathamSuresh/Fliq)
+
+## License
+
+Copyright 2026 Pratham Suresh and FLIQ contributors.
+
+FLIQ is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution, including the Gloock font used in the icons.
