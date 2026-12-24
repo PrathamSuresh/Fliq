@@ -81,13 +81,16 @@ enum class InfoPage(val title: String, val sections: List<Pair<String, String>>)
                 "Kotlin, Jetpack Compose, Material 3, Room and Kotlin Coroutines, " +
                 "released by Google and JetBrains under the Apache License 2.0.",
 
+            "License" to
+                "FLIQ is open source under the Apache License 2.0.",
+
             "Font" to
                 "The FLIQ icon uses Gloock by Duarte Pinto, released under the SIL Open " +
                 "Font License 1.1.",
 
-            "Made by" to
-                "PraVaShank Developers, as part of the Mobile Application Development " +
-                "(MAD) lab project at B.M.S. College of Engineering, Bengaluru."
+            "Project" to
+                "Made as part of the Mobile Application Development (MAD) lab project at " +
+                "B.M.S. College of Engineering, Bengaluru."
         )
     )
 }
