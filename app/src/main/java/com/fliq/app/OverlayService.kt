@@ -2,14 +2,11 @@ package com.fliq.app
 
 import android.app.Service
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.TextView
 import com.fliq.app.data.local.FliqDatabase
 import com.fliq.app.data.local.todayKey
 import com.fliq.app.data.settings.AppSettings
@@ -28,10 +25,9 @@ import kotlinx.coroutines.launch
 class OverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
-    private lateinit var counterView: TextView
+    private lateinit var counterView: CounterView
     private lateinit var params: WindowManager.LayoutParams
     private var isShowing = false
-    private val counterBackground = GradientDrawable()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -40,11 +36,7 @@ class OverlayService : Service() {
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        counterView = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            background = counterBackground
-        }
-        render(count = 0, limit = 0)
+        counterView = CounterView(this)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -107,32 +99,9 @@ class OverlayService : Service() {
                 AppSettings.dailyLimitFlow(this@OverlayService)
             ) { count, limit -> count to limit }
                 .collect { (count, limit) ->
-                    render(count, limit)
+                    counterView.show(count, limit)
                     android.util.Log.d("FLIQ_TRACKER", "Overlay shows today's count: $count (limit $limit)")
                 }
-        }
-    }
-
-    /**
-     * Normal: small dark pill, "FLIQ | 12 Reels".
-     * At or over the limit: red and a little bigger, so it gets in the way a bit.
-     */
-    private fun render(count: Int, limit: Int) {
-        val overLimit = limit > 0 && count >= limit
-        val reels = if (count == 1) "Reel" else "Reels"
-
-        counterView.text = "FLIQ  |  $count $reels"
-
-        if (overLimit) {
-            counterView.textSize = 17f
-            counterView.setPadding(32, 22, 32, 22)
-            counterBackground.setColor(Color.rgb(211, 47, 47))
-            counterBackground.cornerRadius = 48f
-        } else {
-            counterView.textSize = 14f
-            counterView.setPadding(24, 16, 24, 16)
-            counterBackground.setColor(Color.rgb(25, 25, 35))
-            counterBackground.cornerRadius = 40f
         }
     }
 

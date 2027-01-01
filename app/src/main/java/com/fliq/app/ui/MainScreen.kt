@@ -1,90 +1,75 @@
 package com.fliq.app.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.fliq.app.data.settings.AppSettings
+import com.fliq.app.ui.components.FliqSheet
+import com.fliq.app.ui.components.SheetState
+import com.fliq.app.ui.components.rememberSheetState
 import com.fliq.app.ui.dashboard.DashboardScreen
 import com.fliq.app.ui.dashboard.DashboardState
-import com.fliq.app.ui.settings.InfoPage
-import com.fliq.app.ui.settings.InfoScreen
+import com.fliq.app.ui.dashboard.DayStat
+import com.fliq.app.ui.dashboard.LimitEditor
 import com.fliq.app.ui.settings.SettingsPanel
-import kotlinx.coroutines.launch
+import com.fliq.app.ui.theme.SystemBarIcons
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Dashboard with the settings panel that slides in from the left.
+ * The dashboard, with two sheets that slide up over it: settings and the daily limit.
+ * The dashboard steps back as a sheet rises, so it's clear you haven't left it.
  */
 @Composable
 fun MainScreen(
     state: DashboardState,
+    weekOf: (Int) -> StateFlow<List<DayStat>>,
     settings: AppSettings,
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
     notificationsAllowed: Boolean,
     onAllowNotifications: () -> Unit,
-    onOpenAccessibility: () -> Unit
+    onOpenAccessibility: () -> Unit,
+    settingsSheet: SheetState = rememberSheetState(),
+    limitSheet: SheetState = rememberSheetState()
 ) {
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    // Behind an open sheet the top of the screen is dimmed, so it needs white icons in both themes
+    val sheetUp by remember { derivedStateOf { maxOf(settingsSheet.openness, limitSheet.openness) > 0.5f } }
+    SystemBarIcons(statusOverDark = settings.darkMode || sheetUp, navigationOverDark = settings.darkMode)
 
-    // About page open on top of everything (null = none). The panel stays open
-    // underneath, so going back returns to it.
-    var openPage by remember { mutableStateOf<InfoPage?>(null) }
-    var lastPage by remember { mutableStateOf(InfoPage.PRIVACY) }   // kept while sliding out
-    val scope = rememberCoroutineScope()
-
-    // Panel takes about 78% of the screen width (300dp on a Galaxy S24),
-    // but never narrower than 256dp on small phones or wider than 360dp
-    // on tablets, foldables and landscape
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val panelWidth = (screenWidth * 0.78f).coerceIn(256.dp, 360.dp)
-
-    // Back button / back gesture slides the panel out instead of leaving the app
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            // Dims the dashboard behind the panel so it's clear you haven't left it
-            scrimColor = Color.Black.copy(alpha = 0.45f),
-            drawerContent = {
-                ModalDrawerSheet(
-                    drawerState = drawerState,
-                    modifier = Modifier.width(panelWidth),
-                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    SettingsPanel(
-                        settings = settings,
-                        notificationsAllowed = notificationsAllowed,
-                        onAllowNotifications = onAllowNotifications,
-                        onOpenPage = { lastPage = it; openPage = it }
-                    )
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val back = maxOf(settingsSheet.openness, limitSheet.openness)
+                    scaleX = 1f - 0.08f * back
+                    scaleY = 1f - 0.08f * back
+                    transformOrigin = TransformOrigin(0.5f, 0.12f)
+                    if (back > 0f) {
+                        shape = RoundedCornerShape(36.dp * back.coerceIn(0.01f, 1f))
+                        clip = true
+                    }
                 }
-            }
         ) {
             DashboardScreen(
                 state = state,
+                weekOf = weekOf,
                 overlayAllowed = overlayAllowed,
                 accessibilityOn = accessibilityOn,
                 onAllowOverlay = onAllowOverlay,
@@ -94,20 +79,32 @@ fun MainScreen(
                 onDetectionChange = settings::updateDetectionEnabled,
                 onCounterChange = settings::updateCounterEnabled,
                 dailyLimit = settings.dailyLimit,
-                onLimitChange = settings::updateDailyLimit,
-                onOpenMenu = { scope.launch { drawerState.open() } }
+                onEditLimit = limitSheet::open,
+                onOpenSettings = settingsSheet::open
             )
         }
 
-        // About pages slide in from the right, over the panel
-        AnimatedVisibility(
-            visible = openPage != null,
-            enter = slideInHorizontally { it },
-            exit = slideOutHorizontally { it }
+        FliqSheet(
+            state = settingsSheet,
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 18.dp)
+                .fillMaxHeight()
         ) {
-            InfoScreen(page = lastPage, onBack = { openPage = null })
-            // Composed after the panel's back handler, so Back closes the page first
-            BackHandler { openPage = null }
+            SettingsPanel(
+                settings = settings,
+                notificationsAllowed = notificationsAllowed,
+                onAllowNotifications = onAllowNotifications,
+                onClose = { settingsSheet.close() }
+            )
+        }
+
+        FliqSheet(state = limitSheet) {
+            LimitEditor(
+                current = settings.dailyLimit,
+                onSave = { settings.updateDailyLimit(it); limitSheet.close() },
+                onClose = { limitSheet.close() }
+            )
         }
     }
 }

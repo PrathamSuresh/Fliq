@@ -45,7 +45,7 @@ Related docs: `How the daily limit works.md`, `How notifications work.md`.
                  |                                    |
                  v                                    v
    OverlayService                         DashboardViewModel
-   dao.countForDay(today) Flow            dao.dailyCountsSince(..) Flow
+   dao.countForDay(today) Flow            dao.reelsBetween(..) Flow
    + InstagramState.isOpen                 -> StateFlow<DashboardState>
    -> floating counter (WindowManager)     -> Compose dashboard
 ```
@@ -256,7 +256,8 @@ One row = one counted Reel. Today's count is just `COUNT(*) WHERE day = today`.
 | `deleteById(id)` | Removes a duplicate backup row |
 | `countForDay(day)` | `Flow<Int>`, live count |
 | `adCountForDay(day)` | `Flow<Int>`, live ad count |
-| `dailyCountsSince(fromDay)` | `Flow<List<DayCount>>`, reels and ads per day, `GROUP BY day` |
+| `reelsBetween(fromDay, toDay)` | `Flow<List<ReelMark>>`, the day and ad flag of every Reel in that range, `ORDER BY id` (the order watched) |
+| `firstDay()` | `Flow<String?>`, the oldest day saved; decides how many weeks the chart can go back |
 
 ### 8.4 Singleton
 
@@ -319,7 +320,7 @@ private val dbScope = CoroutineScope(SupervisorJob() + dbExecutor.asCoroutineDis
 - `todayKey()` = `LocalDate.now().toString()`, e.g. `2026-11-29`, in the **phone's time zone**.
 - `currentDate()` is a Flow that emits the date, re-checks every 30 s, and uses `distinctUntilChanged()`, so it only emits again when the date actually changes.
 - The overlay and the ViewModel use `flatMapLatest` on it: at midnight they drop the old day's query and subscribe to the new day's, so the counter resets to 0 with no special reset code.
-- Rows are never deleted at midnight. Old days stay for the 7-day chart.
+- Rows are never deleted at midnight. Old days stay, so the chart can be swiped back to earlier weeks.
 
 ---
 
@@ -330,14 +331,16 @@ private val dbScope = CoroutineScope(SupervisorJob() + dbExecutor.asCoroutineDis
 **Dashboard:**
 
 ```
-dao.dailyCountsSince(today - 6 days)      Flow<List<DayCount>>
+dao.reelsBetween(today - 6 days, today)   Flow<List<ReelMark>>
+  -> groupBy day; DayStat.adMarks keeps the order watched, so the spool can place each ad
   -> map: fill all 7 days (missing days = 0), today = last
   -> DashboardState(todayReels, todayAds, week, weekTotal, dailyAverage = total / 7)
   -> stateIn(viewModelScope, WhileSubscribed(5_000), DashboardState())
   -> MainActivity: viewModel.state.collectAsState()
-  -> Compose recomposes TodayCard / WeekCard
+  -> Compose recomposes Spool / WeekStrips
 ```
 
+- **Earlier weeks:** `DashboardViewModel.week(back)` gives the 7 days ending `back` weeks ago as its own `StateFlow`. The chart is a `HorizontalPager` with one page per week, and each page collects its week only while it is on (or next to) the screen, so a long history is never loaded at once.
 - MVVM: `DashboardViewModel` (an `AndroidViewModel`) owns the logic; Compose only displays `DashboardState`.
 - `WhileSubscribed(5_000)` keeps the database query alive for 5 s after the last collector goes away. A rotation recreates the activity but the ViewModel survives and re-subscribes within that window, so the query isn't restarted; if the activity is really gone, the query stops 5 s later. (`collectAsState` is not lifecycle-aware; `collectAsStateWithLifecycle` would also stop collecting while the app is in the background.)
 - Because counting writes to the database and the dashboard reads from it, **counting does not depend on the floating counter**. With the counter switched off, the Today number still goes up.

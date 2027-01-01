@@ -34,17 +34,17 @@ interface ReelDao {
     @Query("SELECT COUNT(*) FROM reel_views WHERE day = :day AND is_ad = 1")
     fun adCountForDay(day: String): Flow<Int>
 
-    /** Reels and ads per day, from fromDay up to today. Days with no Reels are missing. */
-    @Query(
-        "SELECT day, COUNT(*) AS reels, SUM(is_ad) AS ads FROM reel_views " +
-        "WHERE day >= :fromDay GROUP BY day ORDER BY day"
-    )
-    fun dailyCountsSince(fromDay: String): Flow<List<DayCount>>
+    /** Every Reel from fromDay to toDay (both included), in the order they were watched. */
+    @Query("SELECT day, is_ad AS isAd FROM reel_views WHERE day BETWEEN :fromDay AND :toDay ORDER BY id")
+    fun reelsBetween(fromDay: String, toDay: String): Flow<List<ReelMark>>
+
+    /** The first day with a Reel, or null if nothing has been counted yet. */
+    @Query("SELECT MIN(day) FROM reel_views")
+    fun firstDay(): Flow<String?>
 }
 
-/** One row of dailyCountsSince(). */
-data class DayCount(
+/** One row of reelsBetween(): just enough to draw a ring on the spool. */
+data class ReelMark(
     val day: String,
-    val reels: Int,
-    val ads: Int
+    val isAd: Boolean
 )

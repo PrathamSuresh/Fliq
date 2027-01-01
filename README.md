@@ -2,7 +2,7 @@
 
 **Understand your scrolling.**
 
-FLIQ is an Android app that counts the Instagram Reels you watch. It shows a live counter on top of Instagram, a dashboard of your last 7 days, and reminders when you pass a daily limit you set. Everything stays on your phone: the app has no internet permission.
+FLIQ is an Android app that counts the Instagram Reels you watch. It shows a live counter on top of Instagram, a dashboard that draws your day as film on a spool, your history week by week, and reminders when you pass a daily limit you set. Everything stays on your phone: the app has no internet permission.
 
 ## Features
 
@@ -15,13 +15,15 @@ FLIQ is an Android app that counts the Instagram Reels you watch. It shows a liv
 **Floating counter**
 - Appears only while Instagram is on screen.
 - Updates live as you scroll.
-- Turns red and grows slightly once you reach your daily limit.
+- A small spool on it fills as you approach your daily limit.
+- Turns red and grows slightly once you reach the limit.
 
 **Dashboard**
+- Today drawn as film wound on a spool: one ring per Reel, ads in yellow, anything past your limit in red. Flick it and it spins; tilt the phone and the light moves.
 - Today's total, split into ads and regular Reels.
-- Bar chart of the last 7 days, with the total and daily average.
+- Strip chart of the last 7 days, with the total and daily average. Swipe back for earlier weeks. Tap a day to put it on the spool.
 - Switches to pause counting or hide the counter.
-- Optional daily Reel limit.
+- Optional daily Reel limit, set by sliding a ruler or typing.
 
 **Notifications**
 - Limit alert each time you open Instagram at or over your limit.
@@ -50,7 +52,7 @@ Detailed write-ups:
 | Area | Technology |
 |---|---|
 | Language | Kotlin |
-| UI | Jetpack Compose, Material 3 |
+| UI | Jetpack Compose, custom components drawn on Canvas |
 | Dashboard architecture | MVVM (ViewModel and StateFlow) |
 | Database | Room (SQLite) |
 | Settings storage | SharedPreferences |
@@ -72,7 +74,8 @@ Fliq/
 │       │   ├── java/com/fliq/app/
 │       │   │   ├── MainActivity.kt             Entry point, permission checks
 │       │   │   ├── ScrollDetectionService.kt   Detects and counts Reels
-│       │   │   ├── OverlayService.kt           Draws the floating counter
+│       │   │   ├── OverlayService.kt           Shows and hides the floating counter
+│       │   │   ├── CounterView.kt              Draws the floating counter
 │       │   │   ├── InstagramState.kt           Shared flag: is Instagram on screen
 │       │   │   ├── data/
 │       │   │   │   ├── local/
@@ -85,19 +88,25 @@ Fliq/
 │       │   │   │   ├── DailySummary.kt         10 PM alarm and receiver
 │       │   │   │   └── FliqNotifications.kt    Channels and notifications
 │       │   │   └── ui/
-│       │   │       ├── MainScreen.kt           Dashboard, settings panel, info pages
+│       │   │       ├── MainScreen.kt           Dashboard with the settings and limit sheets
+│       │   │       ├── components/
+│       │   │       │   ├── Spool.kt                The spool: drawing, winding, flicking, tilt light
+│       │   │       │   ├── Sheet.kt                Bottom sheet that can be dragged
+│       │   │       │   └── Controls.kt             Buttons, switches, rows, icons
 │       │   │       ├── dashboard/
-│       │   │       │   ├── DashboardScreen.kt      Cards, weekly chart, limit dialog
+│       │   │       │   ├── DashboardScreen.kt      Page layout and Setup section
+│       │   │       │   ├── WeekStrips.kt           7-day chart
+│       │   │       │   ├── LimitSheet.kt           Daily limit editor and ruler
 │       │   │       │   └── DashboardViewModel.kt   Database rows to screen state
 │       │   │       ├── settings/
-│       │   │       │   ├── SettingsPanel.kt    Slide-in settings
+│       │   │       │   ├── SettingsPanel.kt    Settings list
 │       │   │       │   ├── InfoScreen.kt       Layout for the About pages
 │       │   │       │   └── InfoPages.kt        Text for the About pages
 │       │   │       └── theme/
 │       │   │           ├── Color.kt
 │       │   │           ├── Theme.kt
 │       │   │           └── Type.kt
-│       │   └── res/                        Icons, strings, themes, service config
+│       │   └── res/                        Fonts, icons, strings, themes, service config
 │       ├── test/                           Unit tests (template only)
 │       └── androidTest/                    Instrumented tests (template only)
 ├── docs/                                   Technical write-ups and session logs
@@ -127,7 +136,7 @@ Fliq/
 3. Connect the phone and press Run.
 
 **Set up on the phone**
-1. In FLIQ's Setup card, tap **Turn on** beside Reel detection and enable FLIQ in Accessibility settings.
+1. On the dashboard, tap **Turn on** beside Reel detection and enable FLIQ in Accessibility settings.
 2. Tap **Allow** beside Floating counter and allow FLIQ to display over other apps.
 3. Allow notifications if you want limit alerts and the daily summary.
 4. Open Instagram and scroll through Reels.
@@ -150,6 +159,8 @@ Fliq/
 - Reel counting has been tested only on a Samsung Galaxy S24.
 - FLIQ reads Instagram's screen layout, so an Instagram update can break detection.
 - Counts are a close estimate. A Reel with no readable caption is counted by position, so it can be counted twice in a day.
+- The daily limit is not saved per day, so earlier days are compared with your current limit.
+- The redesigned interface has been tested on simulated screens only, not yet on a phone.
 
 ## Planned
 
@@ -166,4 +177,4 @@ Built as a Mobile Application Development lab project at B.M.S. College of Engin
 
 Copyright 2026 Pratham Suresh and FLIQ contributors.
 
-FLIQ is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution, including the Gloock font used in the icons.
+FLIQ is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution, including the Gloock and Hanken Grotesk fonts.

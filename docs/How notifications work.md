@@ -71,7 +71,7 @@ DAILY SUMMARY                      |
 | `MainActivity.kt` | Notification permission: `notificationPermission` launcher, first-launch request, `allowNotifications()`, `notificationsAllowed` state; also creates channels and schedules the summary |
 | `data/settings/AppSettings.kt` | Switch storage: `dailySummary`, `limitAlerts`, `allNotifications`, `updateAllNotifications()`; static `isLimitAlertsOn()`, `isDailySummaryOn()`, `dailyLimit()` for code without an `AppSettings` instance |
 | `ui/settings/SettingsPanel.kt` | The three switches, `withPermission()` wrapper, `BlockedRow` ("Notifications are blocked") |
-| `ui/MainScreen.kt` | Passes `notificationsAllowed` / `onAllowNotifications` from the activity down to the panel |
+| `ui/MainScreen.kt` | Passes `notificationsAllowed` / `onAllowNotifications` from the activity down to the settings sheet |
 | `res/drawable/ic_notification.xml` | Status-bar icon: the "Fq" logo path, cropped with a `<group translateX/Y>` |
 | `AndroidManifest.xml` | `POST_NOTIFICATIONS` permission; `<receiver android:name=".notifications.DailySummaryReceiver" android:exported="false" />` |
 
@@ -288,7 +288,7 @@ private val notificationPermission =
 - `notificationPopupBlocked` lives in memory only. After an app restart, the first Allow tap re-launches the request, which Android answers instantly with "denied", setting the flag; the next tap opens Settings. Acceptable trade-off for not storing extra state.
 - `notificationsAllowed` is a Compose `mutableStateOf`, refreshed in `onResume()`, so returning from Settings immediately updates the UI.
 
-### Settings panel side (`SettingsPanel.kt`)
+### Settings sheet side (`SettingsPanel.kt`)
 
 ```kotlin
 fun withPermission(update: (Boolean) -> Unit): (Boolean) -> Unit = { on ->

@@ -1,5 +1,6 @@
 package com.fliq.app.ui.dashboard
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,48 +10,52 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.fliq.app.ui.components.FliqButton
+import com.fliq.app.ui.components.Glyph
+import com.fliq.app.ui.components.GlyphButton
+import com.fliq.app.ui.components.Hairline
+import com.fliq.app.ui.components.PlainButton
+import com.fliq.app.ui.components.RowFrame
+import com.fliq.app.ui.components.Spool
+import com.fliq.app.ui.components.SwitchRow
+import com.fliq.app.ui.theme.Fliq
+import com.fliq.app.ui.theme.FliqType
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
 fun DashboardScreen(
     state: DashboardState,
+    weekOf: (Int) -> StateFlow<List<DayStat>>,
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
@@ -60,213 +65,230 @@ fun DashboardScreen(
     onDetectionChange: (Boolean) -> Unit,
     onCounterChange: (Boolean) -> Unit,
     dailyLimit: Int,
-    onLimitChange: (Int) -> Unit,
-    onOpenMenu: () -> Unit
+    onEditLimit: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // Day picked in the weekly chart (null = today), and how many weeks back it is
+    var pickedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedBack by rememberSaveable { mutableIntStateOf(0) }
+    val pickedWeek by weekOf(pickedBack).collectAsState()
+    val picked = pickedWeek.firstOrNull { !it.isToday && it.date.toString() == pickedDay }
+    val pager = rememberPagerState { state.weeksAvailable }
+
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+
+    val setup: @Composable () -> Unit = {
+        SetupSection(
+            overlayAllowed, accessibilityOn, onAllowOverlay, onOpenAccessibility,
+            detectionEnabled, counterEnabled, onDetectionChange, onCounterChange,
+            dailyLimit, onEditLimit
+        )
+    }
+    val setupUnfinished = !accessibilityOn || !overlayAllowed
+
+    Box(Modifier.fillMaxSize().background(Fliq.colors.page), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(scroll)
                 .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Header(onOpenMenu)
-            TodayCard(state, dailyLimit)
-            WeekCard(state)
-            SetupCard(
-                overlayAllowed = overlayAllowed,
-                accessibilityOn = accessibilityOn,
-                onAllowOverlay = onAllowOverlay,
-                onOpenAccessibility = onOpenAccessibility,
-                detectionEnabled = detectionEnabled,
-                counterEnabled = counterEnabled,
-                onDetectionChange = onDetectionChange,
-                onCounterChange = onCounterChange,
-                dailyLimit = dailyLimit,
-                onLimitChange = onLimitChange
-            )
-        }
-    }
-}
-
-@Composable
-private fun Header(onOpenMenu: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        MenuButton(onClick = onOpenMenu)
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "FLIQ",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Understand your scrolling.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/** Three-line menu button that opens the settings panel. */
-@Composable
-private fun MenuButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = "Open settings" }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(3) {
-                Box(
-                    modifier = Modifier
-                        .width(22.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(MaterialTheme.colorScheme.onBackground)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TodayCard(state: DashboardState, dailyLimit: Int) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-                text = "Today",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                text = state.todayReels.toString(),
-                fontSize = 64.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                text = if (state.todayReels == 1) "Reel watched" else "Reels watched",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "${state.todayAds} ads  |  ${state.todayReels - state.todayAds} regular",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                text = "Daily average this week: ${state.dailyAverage}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            if (dailyLimit > 0) {
-                val left = dailyLimit - state.todayReels
-                Text(
-                    text = when {
-                        left > 0 -> "$left left of your daily limit of $dailyLimit"
-                        left == 0 -> "Daily limit of $dailyLimit reached"
-                        else -> "${-left} over your daily limit of $dailyLimit"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (left > 0) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeekCard(state: DashboardState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(20.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "Last 7 days", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "${state.weekTotal} Reels",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Fliq", style = FliqType.wordmark, modifier = Modifier.weight(1f))
+                GlyphButton(Glyph.SETTINGS, "Open settings", onOpenSettings)
             }
-            Spacer(modifier = Modifier.height(16.dp))
 
-            if (state.week.isEmpty() || state.weekTotal == 0) {
-                Text(
-                    text = "No Reels counted yet this week.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                WeekChart(state.week)
+            DayOnSpool(state, picked, pickedWeek, dailyLimit, onBackToToday = {
+                pickedDay = null
+                pickedBack = 0
+                scope.launch { pager.animateScrollToPage(0) }
+            })
+
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp)) {
+                // Until the phone permissions are given, that's the most useful thing on the page
+                if (setupUnfinished) {
+                    Spacer(Modifier.height(36.dp))
+                    setup()
+                }
+
+                Spacer(Modifier.height(44.dp))
+                WeekSection(state, weekOf, pager, picked, dailyLimit, onPick = { day, back ->
+                    pickedDay = if (day.isToday) null else day.date.toString()
+                    pickedBack = back
+                    scope.launch { scroll.animateScrollTo(0, tween(500)) }   // bring the spool into view
+                })
+
+                if (!setupUnfinished) {
+                    Spacer(Modifier.height(44.dp))
+                    setup()
+                }
             }
         }
     }
 }
 
-/** Simple bar chart: one bar per day, today in full colour, the rest faded. */
+/** The spool and the two lines of text that read it out. */
 @Composable
-private fun WeekChart(week: List<DayStat>) {
-    val maxReels = week.maxOf { it.reels }.coerceAtLeast(1)
-    val chartHeight = 140.dp
+private fun DayOnSpool(
+    state: DashboardState,
+    picked: DayStat?,
+    pickedWeek: List<DayStat>,
+    dailyLimit: Int,
+    onBackToToday: () -> Unit
+) {
+    val c = Fliq.colors
+    val day = picked ?: state.week.lastOrNull()
+    val reels = day?.reels ?: 0
+    val ads = day?.ads ?: 0
+    val noun = if (reels == 1) "Reel" else "Reels"
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Bottom
+    Spool(
+        dayKey = day?.date ?: "loading",
+        count = reels,
+        ads = day?.adMarks.orEmpty(),
+        // The limit applies to today; earlier days may have had a different one
+        limit = dailyLimit,
+        // Without a limit, a full spool is the busiest day of the week
+        target = if (dailyLimit > 0) dailyLimit else maxOf(60, (if (picked == null) state.week else pickedWeek).maxOfOrNull { it.reels } ?: 0),
+        caption = if (picked == null) "$noun today" else "$noun on ${shortDay(picked.date)}",
+        modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp)
+    )
+
+    Column(
+        Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        week.forEach { day ->
-            val barColor = if (day.isToday) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = day.reels.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(chartHeight * (day.reels.toFloat() / maxReels).coerceAtLeast(0.02f))
-                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                        .background(barColor)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (day.isToday) "Today"
-                    else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+        if (picked != null) {
+            Text(
+                picked.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())),
+                style = FliqType.lead, textAlign = TextAlign.Center
+            )
+        } else if (dailyLimit > 0) {
+            val left = dailyLimit - reels
+            Text(
+                text = when {
+                    left > 0 -> "$left left of your daily limit of $dailyLimit"
+                    left == 0 -> "Daily limit of $dailyLimit reached"
+                    else -> "${-left} over your daily limit of $dailyLimit"
+                },
+                style = FliqType.lead,
+                color = if (left > 0) c.ink else c.over,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        // Doubles as the key for the yellow rings
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${reels - ads} regular", style = FliqType.body, color = c.inkMuted)
+            Spacer(Modifier.width(14.dp))
+            Box(Modifier.size(width = 14.dp, height = 4.dp).background(c.ad, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.width(6.dp))
+            Text(if (ads == 1) "1 ad" else "$ads ads", style = FliqType.body, color = c.inkMuted)
+        }
+
+        if (picked != null) PlainButton("Back to today", onBackToToday)
+    }
+}
+
+private fun shortDay(date: LocalDate) =
+    date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+
+/** The 7-day chart. Swipe it, or use the arrows, to go back through earlier weeks. */
+@Composable
+private fun WeekSection(
+    state: DashboardState,
+    weekOf: (Int) -> StateFlow<List<DayStat>>,
+    pager: PagerState,
+    picked: DayStat?,
+    dailyLimit: Int,
+    onPick: (day: DayStat, back: Int) -> Unit
+) {
+    val c = Fliq.colors
+    val scope = rememberCoroutineScope()
+    val back = pager.currentPage                    // 0 = the last 7 days, 1 = the week before...
+    val week by weekOf(back).collectAsState()       // the week the heading describes
+    val total = week.sumOf { it.reels }
+    val hasHistory = state.weeksAvailable > 1
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            if (back == 0 || week.isEmpty()) "Last 7 days" else dateRange(week.first().date, week.last().date),
+            style = FliqType.lead, modifier = Modifier.alignByBaseline()
+        )
+        Text(if (total == 1) "1 Reel" else "$total Reels", style = FliqType.lead, modifier = Modifier.alignByBaseline())
+    }
+    if (state.weekTotal == 0 && !hasHistory) {
+        Text(
+            "No Reels counted yet this week. Open Instagram and scroll, and they'll show up here.",
+            style = FliqType.body, color = c.inkMuted, modifier = Modifier.padding(top = 4.dp)
+        )
+        return
+    }
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Daily average ${if (back == 0) "this" else "that"} week: ${total / 7}",
+            style = FliqType.body, color = c.inkMuted, modifier = Modifier.weight(1f)
+        )
+        if (hasHistory) {
+            GlyphButton(
+                Glyph.BACK, "Earlier week", enabled = back < state.weeksAvailable - 1,
+                onClick = { scope.launch { pager.animateScrollToPage(back + 1) } }
+            )
+            GlyphButton(
+                Glyph.FORWARD, "Later week", enabled = back > 0,
+                onClick = { scope.launch { pager.animateScrollToPage(back - 1) } },
+                modifier = Modifier.offset(x = 14.dp)
+            )
+        }
+    }
+    Spacer(Modifier.height(if (hasHistory) 8.dp else 22.dp))
+
+    HorizontalPager(
+        state = pager,
+        reverseLayout = true,       // earlier weeks are to the left, like a calendar
+        pageSpacing = 24.dp,
+        verticalAlignment = Alignment.Bottom,
+        key = { it }
+    ) { page ->
+        val days by weekOf(page).collectAsState()
+        // Same height for every week, so the page below doesn't jump while swiping
+        Box(
+            Modifier.fillMaxWidth().then(if (hasHistory) Modifier.height(weekStripsHeight()) else Modifier),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            if (days.isNotEmpty()) {
+                WeekStrips(
+                    week = days,
+                    selected = (picked ?: state.week.lastOrNull())?.date,
+                    limit = dailyLimit,
+                    onSelect = { onPick(it, page) }
                 )
             }
         }
     }
 }
 
+/** "18 to 24 December", or "28 Nov to 4 Dec" across two months. */
+private fun dateRange(from: LocalDate, to: LocalDate): String {
+    val long = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
+    val short = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+    return if (from.month == to.month) "${from.dayOfMonth} to ${to.format(long)}"
+        else "${from.format(short)} to ${to.format(short)}"
+}
+
+/**
+ * Detection, counter and limit. Before a phone permission is given its row shows a button
+ * that opens Settings; after that, a switch that works inside FLIQ.
+ */
 @Composable
-private fun SetupCard(
+private fun SetupSection(
     overlayAllowed: Boolean,
     accessibilityOn: Boolean,
     onAllowOverlay: () -> Unit,
@@ -276,164 +298,52 @@ private fun SetupCard(
     onDetectionChange: (Boolean) -> Unit,
     onCounterChange: (Boolean) -> Unit,
     dailyLimit: Int,
-    onLimitChange: (Int) -> Unit
+    onEditLimit: () -> Unit
 ) {
-    var showLimitDialog by remember { mutableStateOf(false) }
-    if (showLimitDialog) {
-        LimitDialog(
-            current = dailyLimit,
-            onSave = { onLimitChange(it); showLimitDialog = false },
-            onDismiss = { showLimitDialog = false }
-        )
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(text = "Setup", style = MaterialTheme.typography.titleMedium)
-
-            SetupRow(
-                title = "Reel detection",
-                description = when {
-                    !accessibilityOn -> "Accessibility permission so FLIQ can see when you watch Reels."
-                    detectionEnabled -> "Counting the Reels you watch on Instagram."
-                    else -> "Paused. Reels are not being counted."
-                },
-                permissionGiven = accessibilityOn,
-                isOn = detectionEnabled,
-                buttonLabel = "Turn on",
-                onGrantPermission = onOpenAccessibility,
-                onToggle = onDetectionChange
-            )
-
-            SetupRow(
-                title = "Floating counter",
-                description = when {
-                    !overlayAllowed -> "Shows your Reel count on top of Instagram while it is open."
-                    !counterEnabled -> "Hidden. Reels are still counted and shown here."
-                    !detectionEnabled -> "Hidden while Reel detection is paused."
-                    else -> "Shows your Reel count on top of Instagram while it is open."
-                },
-                permissionGiven = overlayAllowed,
-                isOn = counterEnabled,
-                buttonLabel = "Allow",
-                onGrantPermission = onAllowOverlay,
-                onToggle = onCounterChange
-            )
-
-            LimitRow(limit = dailyLimit, onClick = { showLimitDialog = true })
-        }
-    }
-}
-
-/**
- * One setup item. Before the phone permission is given it shows a button that opens
- * Settings; after that it shows a switch to turn the feature on and off inside FLIQ.
- */
-@Composable
-private fun SetupRow(
-    title: String,
-    description: String,
-    permissionGiven: Boolean,
-    isOn: Boolean,
-    buttonLabel: String,
-    onGrantPermission: () -> Unit,
-    onToggle: (Boolean) -> Unit
-) {
-    val dotColor = when {
-        !permissionGiven -> MaterialTheme.colorScheme.error
-        isOn -> Color(0xFF2E7D32)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        if (permissionGiven) {
-            Switch(checked = isOn, onCheckedChange = onToggle)
-        } else {
-            Button(onClick = onGrantPermission) { Text(buttonLabel) }
-        }
-    }
-}
-
-/** Daily limit: shows the current limit and opens the dialog to change it. */
-@Composable
-private fun LimitRow(limit: Int, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Lines the text up with the rows above (dot + gap)
-        Spacer(modifier = Modifier.width(22.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = "Daily limit", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = if (limit > 0) "$limit Reels a day. The counter turns red when you reach it."
-                       else "No limit set.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        FilledTonalButton(onClick = onClick) { Text(if (limit > 0) "Change" else "Set") }
-    }
-}
-
-@Composable
-private fun LimitDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(if (current > 0) current.toString() else "") }
-    val value = text.toIntOrNull()
-    val valid = value != null && value in 1..9999
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Daily Reel limit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "When you reach this many Reels in a day, the floating counter turns red " +
-                        "and FLIQ reminds you each time you open Instagram.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
-                    label = { Text("Reels per day") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { value?.let(onSave) }, enabled = valid) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (current > 0) {
-                    TextButton(onClick = { onSave(0) }) { Text("Remove limit") }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        }
+    Text(
+        if (accessibilityOn && overlayAllowed) "Setup" else "Finish setting up",
+        style = FliqType.lead,
+        modifier = Modifier.padding(bottom = 4.dp)
     )
+
+    if (accessibilityOn) {
+        SwitchRow(
+            title = "Reel detection",
+            description = if (detectionEnabled) "Counting the Reels you watch on Instagram."
+                else "Paused. Reels are not being counted.",
+            on = detectionEnabled,
+            onChange = onDetectionChange
+        )
+    } else {
+        RowFrame(
+            title = "Reel detection",
+            description = "Off. Needs Accessibility permission to see when you watch Reels."
+        ) { FliqButton("Turn on", onOpenAccessibility) }
+    }
+    Hairline()
+
+    if (overlayAllowed) {
+        SwitchRow(
+            title = "Floating counter",
+            description = when {
+                !counterEnabled -> "Hidden. Reels are still counted and shown here."
+                !detectionEnabled -> "Hidden while Reel detection is paused."
+                else -> "Shows your Reel count on top of Instagram while it is open."
+            },
+            on = counterEnabled,
+            onChange = onCounterChange
+        )
+    } else {
+        RowFrame(
+            title = "Floating counter",
+            description = "Shows your Reel count on top of Instagram while it is open."
+        ) { FliqButton("Allow", onAllowOverlay) }
+    }
+    Hairline()
+
+    RowFrame(
+        title = "Daily limit",
+        description = if (dailyLimit > 0) "$dailyLimit Reels a day. The counter turns red when you reach it."
+            else "No limit set."
+    ) { FliqButton(if (dailyLimit > 0) "Change" else "Set", onEditLimit, quiet = true) }
 }

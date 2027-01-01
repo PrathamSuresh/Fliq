@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.FLIQ" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Black until the dashboard draws, so opening the app never flashes white -->
+    <style name="Theme.FLIQ" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:colorAccent">@color/white</item>
+    </style>
 </resources>

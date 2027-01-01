@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         FliqNotifications.createChannels(this)
         DailySummaryScheduler.schedule(this)
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
                 MainScreen(
                     state = state,
+                    weekOf = viewModel::week,
                     settings = settings,
                     overlayAllowed = overlayAllowed,
                     accessibilityOn = accessibilityOn,

@@ -2,5 +2,12 @@ FLIQ
 Copyright 2026 Pratham Suresh and FLIQ contributors
 
 The FLIQ app icon and notification icon contain letter shapes from the
-Gloock font by Duarte Pinto. The font is licensed under the SIL Open Font
-License, Version 1.1 (https://openfontlicense.org).
+Gloock font by Duarte Pinto, and the app bundles the font itself
+(app/src/main/res/font/gloock.ttf).
+
+The app also bundles Hanken Grotesk, Copyright 2021 The Hanken Grotesk Project
+Authors (https://github.com/marcologous/hanken-grotesk), as static weights
+made from the variable font (app/src/main/res/font/hanken_grotesk_*.ttf).
+
+Both fonts are licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org).
