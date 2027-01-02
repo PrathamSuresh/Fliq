@@ -91,7 +91,7 @@ enum class InfoPage(val title: String, val sections: List<Pair<String, String>>)
                 "FLIQ is open source under the Apache License 2.0.",
 
             "Fonts" to
-                "The FLIQ icon and numbers are set in Gloock by Duarte Pinto. Everything " +
+                "The FLIQ name and numbers are set in Gloock by Duarte Pinto. Everything " +
                 "else is set in Hanken Grotesk by the Hanken Grotesk Project Authors. Both " +
                 "are released under the SIL Open Font License 1.1.",
 

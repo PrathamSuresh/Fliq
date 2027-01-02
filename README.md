@@ -159,8 +159,7 @@ Fliq/
 - Reel counting has been tested only on a Samsung Galaxy S24.
 - FLIQ reads Instagram's screen layout, so an Instagram update can break detection.
 - Counts are a close estimate. A Reel with no readable caption is counted by position, so it can be counted twice in a day.
-- The daily limit is not saved per day, so earlier days are compared with your current limit.
-- The redesigned interface has been tested on simulated screens only, not yet on a phone.
+- The daily limit is not saved per day, so earlier days are compared with your current limit.
 
 ## Planned
 

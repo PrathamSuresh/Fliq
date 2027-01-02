@@ -17,7 +17,8 @@ Redesign the whole interface after feedback from our teacher, keep every feature
 - **Settings:** slides up from the bottom instead of in from the left. The theme is picked from two small previews. Same switches and About pages as before.
 - **Floating counter** (`CounterView.kt`): a black pill with a small spool that fills towards the limit. Still turns red and grows at the limit. Sizes are now in dp and sp. It no longer shows the word "FLIQ".
 - **Shared parts:** `ui/components/Sheet.kt` (draggable sheet) and `Controls.kt` (buttons, switches, rows, icons) replace the Material cards, switches and dialog.
-- **Fonts:** Gloock (same as the app icon) for big numbers and titles, Hanken Grotesk for the rest. Both are bundled and credited in `NOTICE` and on the Acknowledgements page.
+- **Fonts:** Gloock for big numbers and titles, Hanken Grotesk for the rest. Both are bundled and credited in `NOTICE` and on the Acknowledgements page.
+- **App icon:** the Q in Fliq, drawn as a spool with a loose end of yellow film (`ic_launcher_foreground.xml`). Replaces the "Fq" letters. The notification icon and the one-colour themed icon use the same shape.
 - **Launch screen** is black, so opening the app does not flash white.
 - **Database:** `dailyCountsSince()` replaced by `reelsBetween()` and `firstDay()` in `ReelDao.kt`. The table is unchanged, so saved counts are kept.
 - **Removed:** the "Understand your scrolling" line and the coloured Setup dots. The text and switches show the status instead.
@@ -26,7 +27,10 @@ Redesign the whole interface after feedback from our teacher, keep every feature
 
 ## Tested
 - The app builds. Checks passed on simulated Android 9 and Android 15 screens: limit, switches, themes, picking days, earlier weeks and database counts.
-- **Not yet run on a real phone.**
+- Runs on the S24. The full checklist below has not been gone through yet.
+
+## Problem hit (and fix)
+- **Build failed with "Unable to load class KSPLoader".** Gradle was most likely reusing a saved build plan from 28 November that pointed to files it had since cleared. Fix: close Android Studio, delete `.gradle/configuration-cache`, run again.
 
 ## How to test on the S24
 1. Run from Android Studio without uninstalling the old app (uninstalling deletes the saved counts). Then toggle FLIQ off/on in Settings > Accessibility.
@@ -41,7 +45,8 @@ Redesign the whole interface after feedback from our teacher, keep every feature
 - Debug logs still print usernames and captions to Logcat.
 
 ## Remaining
-- [ ] Test the redesign on the S24, then commit
+- [x] Run the redesign on the S24 and commit it
+- [ ] Go through the S24 checklist above
 - [ ] UsageStatsManager for Instagram screen time
 - [ ] Per-app config refactor + YouTube Shorts
 - [ ] Self-check warning if nothing is detected

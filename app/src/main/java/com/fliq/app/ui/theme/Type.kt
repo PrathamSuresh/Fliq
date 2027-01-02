@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.fliq.app.R
 
-/** Same typeface as the app icon. Used only for the wordmark, page titles and big numbers. */
+/** Used only for the wordmark, page titles and big numbers. */
 val Gloock = FontFamily(Font(R.font.gloock))
 
 val Hanken = FontFamily(

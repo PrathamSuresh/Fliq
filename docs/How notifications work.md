@@ -72,7 +72,7 @@ DAILY SUMMARY                      |
 | `data/settings/AppSettings.kt` | Switch storage: `dailySummary`, `limitAlerts`, `allNotifications`, `updateAllNotifications()`; static `isLimitAlertsOn()`, `isDailySummaryOn()`, `dailyLimit()` for code without an `AppSettings` instance |
 | `ui/settings/SettingsPanel.kt` | The three switches, `withPermission()` wrapper, `BlockedRow` ("Notifications are blocked") |
 | `ui/MainScreen.kt` | Passes `notificationsAllowed` / `onAllowNotifications` from the activity down to the settings sheet |
-| `res/drawable/ic_notification.xml` | Status-bar icon: the "Fq" logo path, cropped with a `<group translateX/Y>` |
+| `res/drawable/ic_notification.xml` | Status-bar icon: the Q from the app icon, scaled and turned with a `<group>` |
 | `AndroidManifest.xml` | `POST_NOTIFICATIONS` permission; `<receiver android:name=".notifications.DailySummaryReceiver" android:exported="false" />` |
 
 ---
