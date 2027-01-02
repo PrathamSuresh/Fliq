@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -22,7 +23,10 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class ScrollDetectionService : AccessibilityService() {
 
@@ -46,34 +50,47 @@ class ScrollDetectionService : AccessibilityService() {
 
     private val dao by lazy { FliqDatabase.get(this).reelDao() }
 
-    // Database writes run one at a time, in the order Reels were seen
+    // Database writes run one at a time, in the order Reels were seen. The lock is needed
+    // because a write pauses while it waits for Room, and the next one could slip in
+    private val dbLock = Mutex()
     private val dbExecutor = Executors.newSingleThreadExecutor()
     private val dbScope = CoroutineScope(SupervisorJob() + dbExecutor.asCoroutineDispatcher())
 
-    // Re-reads the screen shortly after a swipe, once the new Reel has fully landed
+    // Reads the Reel's details once a swipe has come to rest
     private val handler = Handler(Looper.getMainLooper())
-    private val settleCheck = Runnable { countVisibleReel("settled") }
-    private var lastLandingCheck = 0L
-    @Volatile private var lastSkipReason = ""     // DEBUG: only log when the reason changes
+    private var settling = false
+    private var staleReads = 0
+    private val settleCheck = Runnable {
+        settling = false
+        showCounterAgainIfNeeded()
+        countVisibleReel("settled")
+    }
 
-    // Bumped every time a new Reels list is opened (main thread)
-    private var listGeneration = 0
+    // Reads the screen after a change without a swipe (e.g. tapping a Reel to open it)
+    private var landingQueued = false
+    private val landingCheck = Runnable {
+        landingQueued = false
+        if (!settling) {
+            showCounterAgainIfNeeded()
+            countVisibleReel("landed")
+        }
+    }
+    private var lastSkipReason = ""     // DEBUG: only log when the reason changes
 
-    // A Reel counted by position because its details weren't readable yet.
-    // When its details show up, the fingerprint is attached to this row instead of
-    // counting it again. Only used on the database thread.
-    private var pendingBackupId: Long? = null
-    private var pendingBackupIndex = -1
-    private var pendingBackupList = -1
+    // Position in the Reels list (main thread)
+    private var lastIndex = -1          // where the user is
+    private var maxIndex = -1           // furthest reached in this list
+    private var listGeneration = 0      // goes up every time a different list is opened
+    private var lastSwipeTime = 0L
+    private var closedTime = 0L
 
-    // Last fingerprint seen and its position, to spot a stale read of the previous Reel
-    // right after a swipe. Only used on the database thread.
+    // Last Reel identified and its position, to spot a screen still showing the previous one
     private var lastFingerprint: String? = null
     private var lastFingerprintIndex = -1
 
-    // Index tracking: trigger + backup when the fingerprint isn't usable
-    private var lastIndex = -1
-    private var maxIndex = -1
+    // Reels counted by position whose details haven't been read yet:
+    // (list, index) to database row. Only used on the database thread.
+    private val unidentified = mutableMapOf<Pair<Int, Int>, Long>()
 
     // FLIQ's "Reel detection" switch. Cached here because events arrive many times a second.
     @Volatile private var detectionEnabled = true
@@ -81,6 +98,7 @@ class ScrollDetectionService : AccessibilityService() {
         if (key == AppSettings.KEY_DETECTION) {
             detectionEnabled = prefs.getBoolean(key, true)
             handler.removeCallbacks(settleCheck)
+            settling = false
             // Start fresh when resumed, so old positions don't affect the next Reel
             lastIndex = -1
             maxIndex = -1
@@ -151,12 +169,24 @@ class ScrollDetectionService : AccessibilityService() {
     private fun setInstagramOpen(open: Boolean) {
         if (InstagramState.isOpen.value == open) return
         InstagramState.set(open)
+        if (!open) closedTime = SystemClock.uptimeMillis()
         Log.d(TAG, "Instagram ${if (open) "opened" else "closed"}")
 
         // Start the counter the first time Instagram opens (it then shows/hides itself)
         if (open) ensureCounterRunning()
 
         if (open && detectionEnabled) checkLimitOnOpen()
+    }
+
+    /**
+     * A pop-up from another app can look like leaving Instagram, and closing it doesn't
+     * always send an event. If Instagram is in front after all, bring the counter back.
+     * The one-second wait avoids reopening it while Instagram is still closing.
+     */
+    private fun showCounterAgainIfNeeded() {
+        if (InstagramState.isOpen.value) return
+        if (SystemClock.uptimeMillis() - closedTime < 1000) return
+        if (rootInActiveWindow?.packageName?.toString() == INSTAGRAM) setInstagramOpen(true)
     }
 
     /**
@@ -184,48 +214,57 @@ class ScrollDetectionService : AccessibilityService() {
         }
     }
 
+    /**
+     * Counts a swipe the moment it happens, by position, so fast scrolling is never missed.
+     * The Reel's details are read once the swipe has settled (see identifyReel).
+     */
     private fun handleScroll(event: AccessibilityEvent) {
         if (event.className?.toString() != REELS_PAGER) return
 
         val index = event.toIndex
-        Log.d(TAG, "DEBUG swipe: index=$index from=${event.fromIndex} last=$lastIndex max=$maxIndex")
-        if (index < 0) return
+        if (index < 0 || index == lastIndex) return     // same Reel, still moving
 
-        // Duplicate event for the same Reel
-        if (index == lastIndex) return
+        // Instagram restarts its numbering in every list, so a big jump means a different list.
+        // A small jump straight after another swipe means Android skipped an event.
+        val now = SystemClock.uptimeMillis()
+        val step = abs(index - lastIndex)
+        val sameList = lastIndex != -1 && (step == 1 || (step <= 4 && now - lastSwipeTime < 1000))
+        if (!sameList) {
+            listGeneration++
+            maxIndex = index - 1
+        }
+        Log.d(TAG, "DEBUG swipe: index=$index last=$lastIndex max=$maxIndex list=$listGeneration")
 
-        // Swipe direction: forward / new list = new, small step back = not new
-        val isNewList = lastIndex == -1 || index < lastIndex - 1
-        val indexSaysNew = isNewList || index > maxIndex
-        if (isNewList) listGeneration++
-        if (indexSaysNew) maxIndex = index
+        // Count every position not reached before, including any that were skipped
+        for (i in maxIndex + 1..index) countByPosition(i)
+        maxIndex = maxOf(maxIndex, index)
         lastIndex = index
+        lastSwipeTime = now
 
-        // Read the Reel right away, so even fast swipes are counted
-        checkReel(index, indexSaysNew)
+        staleReads = 0
+        waitForSettle()
+    }
 
-        // The screen can still show the previous Reel at this instant,
-        // so look again once the swipe has settled
+    private fun waitForSettle() {
+        settling = true
         handler.removeCallbacks(settleCheck)
         handler.postDelayed(settleCheck, 400)
     }
 
-    /** Throttled check for content changes: these events fire many times a second. */
+    /** Content changes fire many times a second, so at most one check runs every 700 ms. */
     private fun checkLanding() {
-        val now = System.currentTimeMillis()
-        if (now - lastLandingCheck < 700) return
-        lastLandingCheck = now
-        countVisibleReel("landed")
+        if (landingQueued || settling) return
+        landingQueued = true
+        handler.postDelayed(landingCheck, 700)
     }
 
     /**
-     * Counts whatever Reel is on screen right now, if it's new today.
-     * Only used when the Reel has a caption, because then the fingerprint is
-     * reliable and the database can safely ignore repeats.
+     * Reads the Reel on screen and passes its fingerprint to the database.
+     * Without a caption the fingerprint isn't unique enough, so the count by position stands.
      */
     private fun countVisibleReel(reason: String) {
         val root = rootInActiveWindow
-        val info = readCurrentReel(root, requirePager = true)
+        val info = readCurrentReel(root)
         if (info == null) {
             logSkip(reason, root)
             return
@@ -236,7 +275,17 @@ class ScrollDetectionService : AccessibilityService() {
         }
 
         val fingerprint = "${info.username}|${info.caption}"
-        countReel("$fingerprint ($reason)", fingerprint, info.isAd, quiet = true)
+
+        // Same Reel at a new position: the screen may not have caught up yet, so look again.
+        // If it still says the same after that, it really is the same Reel.
+        if (fingerprint == lastFingerprint && lastIndex != lastFingerprintIndex && staleReads < 2) {
+            staleReads++
+            waitForSettle()
+            return
+        }
+        lastFingerprint = fingerprint
+        lastFingerprintIndex = lastIndex
+        identifyReel(fingerprint, info.isAd, lastIndex, listGeneration)
     }
 
     // DEBUG: explains why a tap/settle check didn't count, and which scrolling
@@ -258,43 +307,15 @@ class ScrollDetectionService : AccessibilityService() {
         Log.d(TAG, "DEBUG skip ($reason): $why")
     }
 
-    private fun checkReel(index: Int, indexSaysNew: Boolean) {
-        val info = readCurrentReel(rootInActiveWindow)
-
-        // Couldn't read the screen: trust the swipe direction
-        if (info == null) {
-            Log.d(TAG, "Index $index: couldn't read Reel details, using index backup")
-            if (indexSaysNew) countBackup(index)
-            return
-        }
-
-        // No caption: fingerprint isn't unique enough, so trust the swipe direction
-        if (info.caption.isEmpty()) {
-            if (indexSaysNew) {
-                countReel("${info.username}|(no caption) index $index", null, info.isAd)
-            } else {
-                Log.d(TAG, "No-caption Reel, went back - not counted: ${info.username}")
-            }
-            return
-        }
-
-        // Normal case: the database counts it only if this exact Reel wasn't seen today
-        val fingerprint = "${info.username}|${info.caption}"
-        countReel(fingerprint, fingerprint, info.isAd)
-    }
-
     // Finds the visible Reel's username, caption and ad status
-    // requirePager = only accept it if the full-screen Reels viewer is open
-    private fun readCurrentReel(
-        root: AccessibilityNodeInfo?,
-        requirePager: Boolean = false
-    ): ReelInfo? {
+    // Only accepted if the full-screen Reels viewer is open
+    private fun readCurrentReel(root: AccessibilityNodeInfo?): ReelInfo? {
         if (root == null) return null
 
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes, 0)
 
-        if (requirePager && nodes.none { it.className?.toString() == REELS_PAGER }) return null
+        if (nodes.none { it.className?.toString() == REELS_PAGER }) return null
 
         val userPos = nodes.indexOfFirst {
             it.viewIdResourceName == ID_USERNAME && it.isVisibleToUser
@@ -345,107 +366,58 @@ class ScrollDetectionService : AccessibilityService() {
         }
     }
 
-    /**
-     * Saves the Reel to the database.
-     * fingerprint = null means "always count" (backup / no-caption cases).
-     * Otherwise the database rejects it if the same Reel was already counted today,
-     * which also works after the app or phone restarts.
-     */
-    private fun countReel(
-        label: String,
-        fingerprint: String?,
-        isAd: Boolean,
-        quiet: Boolean = false      // true = don't log "already counted" (background checks run often)
-    ) {
-        val hash = fingerprint?.let { hashFingerprint(it) }
-        val reel = ReelView(
-            day = todayKey(),
-            fingerprintHash = hash,
-            isAd = isAd,
-            app = "instagram",
-            viewedAt = System.currentTimeMillis()
-        )
-        // Where we are right now (read on the main thread, used on the database thread)
-        val index = lastIndex
+    private fun newRow(hash: String?, isAd: Boolean) = ReelView(
+        day = todayKey(),
+        fingerprintHash = hash,
+        isAd = isAd,
+        app = "instagram",
+        viewedAt = System.currentTimeMillis()
+    )
+
+    /** Adds one Reel straight away, and remembers its row so the details can be added later. */
+    private fun countByPosition(index: Int) {
         val list = listGeneration
-
+        val reel = newRow(hash = null, isAd = false)
         dbScope.launch {
-            try {
-                if (fingerprint != null && hash != null &&
-                    attachToPendingBackup(fingerprint, hash, isAd, index, list, label)
-                ) return@launch
-
-                val id = dao.insert(reel)
-                if (id == -1L) {
-                    if (!quiet) Log.d(TAG, "Already counted today: $label")
-                    else if (lastSkipReason != label) {
-                        lastSkipReason = label
-                        Log.d(TAG, "DEBUG already counted today: $label")
-                    }
-                } else {
-                    Log.d(TAG, "New Reel counted! $label ${if (isAd) "[AD]" else ""}")
-                    // Make sure the overlay is running; it reads the count from the database itself
+            dbLock.withLock {
+                try {
+                    unidentified[list to index] = dao.insert(reel)
+                    Log.d(TAG, "New Reel counted at index $index")
                     ensureCounterRunning()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not save Reel at index $index", e)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Could not save Reel: $label", e)
-            }
-        }
-    }
-
-    /** Counts a Reel by position only, and remembers the row so its fingerprint can be added later. */
-    private fun countBackup(index: Int) {
-        val reel = ReelView(
-            day = todayKey(),
-            fingerprintHash = null,
-            isAd = false,
-            app = "instagram",
-            viewedAt = System.currentTimeMillis()
-        )
-        val list = listGeneration
-
-        dbScope.launch {
-            try {
-                val id = dao.insert(reel)
-                pendingBackupId = id
-                pendingBackupIndex = index
-                pendingBackupList = list
-                Log.d(TAG, "New Reel counted! index $index (backup, details pending)")
-                ensureCounterRunning()
-            } catch (e: Exception) {
-                Log.e(TAG, "Could not save backup Reel at index $index", e)
             }
         }
     }
 
     /**
-     * Runs on the database thread. If the Reel on screen is the one we already counted
-     * by position, give that row its fingerprint instead of adding a second row.
-     * Returns true if it handled the Reel.
+     * Gives the Reel already counted at this position its fingerprint. If the same Reel was
+     * counted earlier today, the unique index refuses it and the extra row is removed.
+     * A Reel opened without a swipe has no row yet, so it is added here.
      */
-    private suspend fun attachToPendingBackup(
-        fingerprint: String, hash: String, isAd: Boolean,
-        index: Int, list: Int, label: String
-    ): Boolean {
-        // Same fingerprint as the previous position = the screen still shows the
-        // previous Reel (stale read just after a swipe). Don't attach it here.
-        val stale = fingerprint == lastFingerprint && index != lastFingerprintIndex
-        if (!stale) {
-            lastFingerprint = fingerprint
-            lastFingerprintIndex = index
+    private fun identifyReel(fingerprint: String, isAd: Boolean, index: Int, list: Int) {
+        val hash = hashFingerprint(fingerprint)
+        dbScope.launch {
+            dbLock.withLock {
+                try {
+                    val rowId = unidentified.remove(list to index)
+                    if (rowId == null) {
+                        if (dao.insert(newRow(hash, isAd)) != -1L) {
+                            Log.d(TAG, "New Reel counted! $fingerprint ${if (isAd) "[AD]" else ""}")
+                            ensureCounterRunning()
+                        }
+                    } else if (dao.attachFingerprint(rowId, hash, isAd) == 1) {
+                        Log.d(TAG, "Reel at index $index identified: $fingerprint")
+                    } else {
+                        dao.deleteById(rowId)
+                        Log.d(TAG, "Already counted today, removed: $fingerprint")
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not save Reel: $fingerprint", e)
+                }
+            }
         }
-
-        val pendingId = pendingBackupId ?: return false
-        if (stale || pendingBackupIndex != index || pendingBackupList != list) return false
-
-        pendingBackupId = null
-        if (dao.attachFingerprint(pendingId, hash, isAd) == 1) {
-            Log.d(TAG, "Backup Reel identified (not counted again): $label")
-        } else {
-            dao.deleteById(pendingId)
-            Log.d(TAG, "Backup Reel was already counted today, removed duplicate: $label")
-        }
-        return true
     }
 
     override fun onInterrupt() {
